@@ -279,7 +279,7 @@ func (p *Provider) loadRoutes(ctx context.Context) (route.Routes, error) {
 		}
 		sharedRoutes[r] = struct{}{}
 		slices.Sort(aliases)
-		sharedErr := gperr.Wrap(fmt.Errorf("route aliases %q share the same route instance", aliases))
+		sharedErr := gperr.Errorf("route aliases %q share the same route instance", aliases)
 		errs.Add(sharedErr)
 		for _, alias := range aliases {
 			p.preparation.FailedRoutes = append(p.preparation.FailedRoutes, routing.RouteActivationIssue{
