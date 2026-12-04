@@ -119,3 +119,20 @@ func TestProviderActivationCountsRoutesRejectedDuringValidation(t *testing.T) {
 	require.ErrorIs(t, activation.InfrastructureError, context.Canceled)
 	require.Equal(t, routing.ProviderActivationFailed, activation.Health())
 }
+
+func TestProviderLoadRoutesRejectsSharedRouteInstance(t *testing.T) {
+	shared := &route.Route{
+		Scheme: route.SchemeHTTP,
+		Host:   "backend.example.com",
+		Port:   route.Port{Proxy: 8080},
+	}
+	p := NewStaticProvider("shared", route.Routes{
+		"proxy-1": shared,
+		"proxy":   shared,
+	})
+
+	err := p.LoadRoutes(t.Context())
+	require.ErrorContains(t, err, "share the same route instance")
+	require.Zero(t, p.NumRoutes())
+	require.Len(t, p.preparation.FailedRoutes, 2)
+}

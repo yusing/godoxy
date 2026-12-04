@@ -266,9 +266,34 @@ func (p *Provider) loadRoutes(ctx context.Context) (route.Routes, error) {
 	errs.Add(infrastructureErr)
 	prepared := make(route.Routes, len(routes))
 	sourceAliases := make(map[string][]string, len(routes))
+	routeAliases := make(map[*route.Route][]string, len(routes))
+	for alias, r := range routes {
+		if r != nil {
+			routeAliases[r] = append(routeAliases[r], alias)
+		}
+	}
+	sharedRoutes := make(map[*route.Route]struct{})
+	for r, aliases := range routeAliases {
+		if len(aliases) < 2 {
+			continue
+		}
+		sharedRoutes[r] = struct{}{}
+		slices.Sort(aliases)
+		sharedErr := gperr.Wrap(fmt.Errorf("route aliases %q share the same route instance", aliases))
+		errs.Add(sharedErr)
+		for _, alias := range aliases {
+			p.preparation.FailedRoutes = append(p.preparation.FailedRoutes, routing.RouteActivationIssue{
+				Route: alias,
+				Err:   sharedErr,
+			})
+		}
+	}
 	for alias, r := range routes {
 		if r == nil {
 			r = new(route.Route)
+		}
+		if _, shared := sharedRoutes[r]; shared {
+			continue
 		}
 		r.Alias = alias
 		r.SetProvider(p)

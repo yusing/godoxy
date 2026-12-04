@@ -848,14 +848,33 @@ func (state *state) initWebUIRoute() error {
 		return nil
 	}
 
-	var webuiRoute *routeimpl.Route
-
-	routes := make(routeimpl.Routes, len(aliases))
+	normalizedAliases := make([]string, 0, len(aliases))
+	seenAliases := make(map[string]struct{}, len(aliases))
 	for _, alias := range aliases {
 		alias = strings.ToLower(strings.TrimSpace(alias))
 		if alias == "" {
 			continue
 		}
+		if _, exists := seenAliases[alias]; exists {
+			continue
+		}
+		seenAliases[alias] = struct{}{}
+		normalizedAliases = append(normalizedAliases, alias)
+	}
+	if len(normalizedAliases) == 0 {
+		return nil
+	}
+
+	devHost, devPort, useDevServer, err := webUIDevServerURL()
+	if err != nil {
+		return err
+	}
+	if useDevServer {
+		state.tmpLog.Info().Msg("using WebUI Vite dev server")
+	}
+
+	routes := make(routeimpl.Routes, len(normalizedAliases))
+	for _, alias := range normalizedAliases {
 		for providerName, p := range state.providers.Range {
 			if providerName == "webui" {
 				continue
@@ -867,18 +886,11 @@ func (state *state) initWebUIRoute() error {
 					Msg("webui route conflicts with existing route; built-in webui route will be used")
 			}
 		}
-		if webuiRoute == nil {
-			r, err := state.newWebUIRoute()
-			if err != nil {
-				return err
-			}
-			webuiRoute = r
+		r, err := state.newWebUIRoute(devHost, devPort, useDevServer)
+		if err != nil {
+			return err
 		}
-		routes[alias] = webuiRoute
-	}
-
-	if len(routes) == 0 {
-		return nil
+		routes[alias] = r
 	}
 
 	webuiProvider := provider.NewStaticProvider("webui", routes)
@@ -896,13 +908,44 @@ func (state *state) initWebUIRoute() error {
 
 var errWebUINotBuilt = errors.New("embedded WebUI assets not found; build the WebUI first (`shadowtree build-webui`)")
 
-func (state *state) newWebUIRoute() (*routeimpl.Route, error) {
+func (state *state) newWebUIRoute(devHost string, devPort int, useDevServer bool) (*routeimpl.Route, error) {
+	if useDevServer {
+		webuiRules, err := loadWebUIRules("webui_dev.yml", state.WebUI.Rules)
+		if err != nil {
+			return nil, err
+		}
+		return &routeimpl.Route{
+			Scheme:      route.SchemeHTTP,
+			Host:        devHost,
+			Port:        routeimpl.Port{Proxy: devPort},
+			Rules:       webuiRules,
+			HealthCheck: health.HealthCheckConfig{Disable: true},
+			Homepage: &homepage.ItemConfig{
+				Show: false,
+			},
+			Provider:           "webui",
+			ForceConflictWin:   true,
+			InboundMTLSProfile: state.WebUI.InboundMTLSProfile,
+			Middlewares:        state.WebUI.Middlewares,
+			AccessLog:          state.WebUI.AccessLog,
+		}, nil
+	}
+
+	rootFS := webui.Dist()
+	if rootFS == nil {
+		// Without the dev server the route serves the embedded build, so the
+		// assets have to be there. Report that directly: Root is the
+		// "embed://webui" sentinel, which the file server would otherwise
+		// reject as a non-absolute path.
+		return nil, errWebUINotBuilt
+	}
+
 	webuiRules, err := loadWebUIRules("webui.yml", state.WebUI.Rules)
 	if err != nil {
 		return nil, err
 	}
 
-	r := routeimpl.Route{
+	return &routeimpl.Route{
 		Scheme:      route.SchemeFileServer,
 		Root:        "embed://webui",
 		SPA:         true,
@@ -913,41 +956,12 @@ func (state *state) newWebUIRoute() (*routeimpl.Route, error) {
 			Show: false,
 		},
 		Provider:           "webui",
-		RootFS:             webui.Dist(),
+		RootFS:             rootFS,
 		ForceConflictWin:   true,
 		InboundMTLSProfile: state.WebUI.InboundMTLSProfile,
 		Middlewares:        state.WebUI.Middlewares,
 		AccessLog:          state.WebUI.AccessLog,
-	}
-
-	host, port, ok, err := webUIDevServerURL()
-	if err != nil {
-		return &r, err
-	}
-	if !ok {
-		// Without the dev server the route serves the embedded build, so the
-		// assets have to be there. Report that directly: Root is the
-		// "embed://webui" sentinel, which the file server would otherwise
-		// reject as a non-absolute path.
-		if r.RootFS == nil {
-			return nil, errWebUINotBuilt
-		}
-		return &r, nil
-	}
-
-	r.Scheme = route.SchemeHTTP
-	r.Host = host
-	r.Port.Proxy = port
-	r.Root = ""
-	r.Rules, err = loadWebUIRules("webui_dev.yml", state.WebUI.Rules)
-	if err != nil {
-		return nil, err
-	}
-	r.SPA = false
-	r.Index = ""
-	r.Metadata.RootFS = nil
-	state.tmpLog.Info().Msg("using WebUI Vite dev server")
-	return &r, nil
+	}, nil
 }
 
 func loadWebUIRules(presetName string, extra rules.Rules) (rules.Rules, error) {
