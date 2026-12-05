@@ -59,6 +59,7 @@ FROM frontend-base AS webui-schema
 WORKDIR /src
 
 COPY webui/src/types/godoxy/ ./src/types/godoxy/
+COPY webui/src/i18n/generated.ts webui/src/i18n/schema-annotate.ts ./src/i18n/
 COPY webui/.shadowtree.toml ./.shadowtree.toml
 COPY webui/tsconfig.json ./tsconfig.json
 
