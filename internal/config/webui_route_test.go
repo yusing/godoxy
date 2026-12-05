@@ -16,7 +16,7 @@ func setupFakeWebUIDist(t *testing.T) {
 	tmpDir := t.TempDir()
 	distDir := filepath.Join(tmpDir, "webui", "dist", "client")
 	require.NoError(t, os.MkdirAll(distDir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(distDir, "_shell.html"), []byte("<!doctype html><html><body>godoxy</body></html>"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(distDir, "index.html"), []byte("<!doctype html><html><body>godoxy</body></html>"), 0o644))
 	t.Chdir(tmpDir)
 }
 

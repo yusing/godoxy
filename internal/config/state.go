@@ -949,7 +949,7 @@ func (state *state) newWebUIRoute(devHost string, devPort int, useDevServer bool
 		Scheme:      route.SchemeFileServer,
 		Root:        "embed://webui",
 		SPA:         true,
-		Index:       "_shell.html",
+		Index:       "index.html",
 		Rules:       webuiRules,
 		HealthCheck: health.HealthCheckConfig{Disable: true},
 		Homepage: &homepage.ItemConfig{

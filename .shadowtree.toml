@@ -170,7 +170,7 @@ help = "Build the embedded WebUI when building the GoDoxy module."
 sandboxed = false
 cmd = '''
 if [ "$(go list -m 2>/dev/null)" = "github.com/yusing/godoxy" ] &&
-	[ ! -f "{webui_dir}/dist/client/_shell.html" ]; then
+	[ ! -f "{webui_dir}/dist/client/index.html" ]; then
 	@build-webui
 fi
 '''

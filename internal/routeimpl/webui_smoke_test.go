@@ -46,7 +46,7 @@ func TestEmbeddedWebUIRouteSmoke(t *testing.T) {
 		Root:   "embed://webui",
 		RootFS: webui.Dist(),
 		SPA:    true,
-		Index:  "_shell.html",
+		Index:  "index.html",
 		Rules:  webuiRules,
 	})
 	require.NoError(t, err)
@@ -146,7 +146,7 @@ func TestEmbeddedWebUIRouteMiddlewaresWrapRules(t *testing.T) {
 		Root:   "embed://webui",
 		RootFS: webui.Dist(),
 		SPA:    true,
-		Index:  "_shell.html",
+		Index:  "index.html",
 		Rules:  webuiRules,
 		Middlewares: map[string]types.LabelMap{
 			"themed": {
@@ -201,26 +201,31 @@ func TestEmbeddedWebUIRouteMiddlewaresWrapRules(t *testing.T) {
 	}
 }
 
-// findUnderscoredBundleAssetPath returns an HTTP path like "/assets/_-<hash>.js" by scanning the
-// same embedded FS used at runtime (Vite chunk hashes change between builds).
+// findUnderscoredBundleAssetPath returns an HTTP path under "/_app/immutable/**/*.js" containing
+// an ES module import by scanning the same embedded FS used at runtime (Vite chunk hashes change
+// between builds).
 func findUnderscoredBundleAssetPath(t *testing.T) string {
 	t.Helper()
 	var found string
-	err := fs.WalkDir(webui.Dist(), ".", func(p string, d fs.DirEntry, walkErr error) error {
+	distFS := webui.Dist()
+	err := fs.WalkDir(distFS, "_app/immutable", func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() || path.Dir(p) != "assets" {
+		if d.IsDir() || !strings.HasSuffix(path.Base(p), ".js") {
 			return nil
 		}
-		base := path.Base(p)
-		if strings.HasPrefix(base, "_-") && strings.HasSuffix(base, ".js") {
+		data, readErr := fs.ReadFile(distFS, p)
+		if readErr != nil {
+			return readErr
+		}
+		if strings.Contains(string(data), "import") {
 			found = p
 			return fs.SkipAll
 		}
 		return nil
 	})
 	require.NoError(t, err)
-	require.NotEmpty(t, found, "expected embedded assets/_-*.js")
+	require.NotEmpty(t, found, "expected embedded _app/immutable/**/*.js containing import")
 	return "/" + found
 }
