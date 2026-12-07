@@ -335,6 +335,8 @@ var commands = map[string]struct {
 			description: makeLines(
 				"Redirect request to another URL, e.g.:",
 				helpExample(CommandRedirect, "https://example.com"),
+				"Request variables are expanded at request time, e.g.:",
+				helpExample(CommandRedirect, "/v2$req_path"),
 			),
 			args: helpArgs(
 				helpArg{"to", "the url to redirect to, can be relative or absolute URL"},
@@ -342,12 +344,41 @@ var commands = map[string]struct {
 		},
 		validate: func(args []string) (phase PhaseFlag, parsedArgs any, err error) {
 			phase = PhasePre
-			parsedArgs, err = validateURL(args)
-			return
+			if len(args) != 1 {
+				return phase, nil, ErrExpectOneArg
+			}
+			if !NeedExpandVars(args[0]) {
+				parsedArgs, err = validateURL(args)
+				return
+			}
+			tmplPhase, tmpl, err := validateTemplate(args[0], false)
+			if err != nil {
+				return phase, nil, err
+			}
+			// redirect terminates the request, response variables are never available.
+			if tmplPhase.IsPostRule() {
+				return phase, nil, ErrInvalidArguments.Withf("redirect runs in the request phase, response variables are not supported")
+			}
+			return phase, tmpl, nil
 		},
 		build: func(args any) HandlerFunc {
-			target := args.(*nettypes.URL).String()
+			if target, ok := args.(*nettypes.URL); ok {
+				redirectTo := target.String()
+				return func(w *httputils.ResponseModifier, r *http.Request, upstream http.HandlerFunc) error {
+					http.Redirect(w, r, redirectTo, http.StatusTemporaryRedirect)
+					return errTerminateRule
+				}
+			}
+			tmpl := args.(templateString)
 			return func(w *httputils.ResponseModifier, r *http.Request, upstream http.HandlerFunc) error {
+				var buf strings.Builder
+				if _, err := tmpl.ExpandVars(w, r, &buf); err != nil {
+					return err
+				}
+				target := buf.String()
+				if target == "" {
+					return errors.New("redirect target expanded to an empty string")
+				}
 				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 				return errTerminateRule
 			}
