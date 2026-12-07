@@ -250,11 +250,15 @@ func findIconSlow(ctx context.Context, r httpRoute, uri string, stack []string) 
 				return findIconSlow(ctx, r, loc, append(stack, newReq.URL.Path))
 			}
 		}
-		return FetchResultWithErrorf(c.status, "upstream error: status %d, %s", c.status, c.data)
+		return FetchResultWithErrorf(c.status, "upstream error: status %d", c.status)
 	}
 	// return icon data
 	if !httputils.GetContentType(c.header).IsHTML() {
-		return FetchResultOK(c.data, c.header.Get("Content-Type"))
+		contentType, ok := validateIconResponse(c.header.Get("Content-Type"), c.data)
+		if !ok {
+			return FetchResultWithErrorf(http.StatusNotFound, "not an image")
+		}
+		return FetchResultOK(c.data, contentType)
 	}
 	// try extract from "link[rel=icon]" from path "/"
 	doc, err := goquery.NewDocumentFromReader(bytes.NewBuffer(c.data))
@@ -283,4 +287,39 @@ func findIconSlow(ctx context.Context, r httpRoute, uri string, stack []string) 
 	default:
 		return findIconSlow(ctx, r, href, append(stack, newReq.URL.Path))
 	}
+}
+
+func validateIconResponse(rawContentType string, data []byte) (string, bool) {
+	if len(data) == 0 {
+		return "", false
+	}
+	ct, _, _ := mime.ParseMediaType(rawContentType)
+	if strings.HasPrefix(ct, "image/") {
+		return rawContentType, true
+	}
+	if isSVGPayload(data) {
+		switch ct {
+		case "", "application/xml", "text/xml", "application/octet-stream":
+			return "image/svg+xml", true
+		}
+	}
+	if ct == "" || ct == "application/octet-stream" {
+		detected := http.DetectContentType(data)
+		if strings.HasPrefix(detected, "image/") {
+			return detected, true
+		}
+	}
+	return "", false
+}
+
+func isSVGPayload(data []byte) bool {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		return false
+	}
+	lower := bytes.ToLower(trimmed)
+	if bytes.HasPrefix(lower, []byte("<svg")) {
+		return true
+	}
+	return bytes.HasPrefix(lower, []byte("<?xml")) && bytes.Contains(lower, []byte("<svg"))
 }
