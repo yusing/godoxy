@@ -120,6 +120,7 @@ Behavior is intentionally narrow:
 - the entrypoint middleware must already exist
 - if no matching entrypoint middleware exists, route-local behavior stays unchanged
 - when the route-local middleware entry is bypass-only, it is consumed after promotion so the same middleware is not evaluated twice
+- bypass rules that require the response phase (`status`, `resp_header`) are never promoted; they stay on the route-local middleware
 
 Example:
 

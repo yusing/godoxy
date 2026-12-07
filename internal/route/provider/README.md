@@ -212,7 +212,7 @@ labels:
     - path glob("/public/*")
 ```
 
-If the entrypoint already has `use: oidc`, the route-local bypass is promoted into the effective entrypoint middleware for `app1`. If the entrypoint does not have `oidc`, this remains a normal route-local middleware definition.
+If the entrypoint already has `use: oidc`, the route-local bypass is promoted into the effective entrypoint middleware for `app1`. If the entrypoint does not have `oidc`, this remains a normal route-local middleware definition. Bypass rules that require the response phase (`status`, `resp_header`) are not promoted; they stay on the route-local middleware.
 
 ### File Provider Configuration
 

@@ -81,6 +81,7 @@ classDiagram
         +raw string
         +checker Checker
         +phase PhaseFlag
+        +Phase() PhaseFlag
     }
 
     class Command {
@@ -213,7 +214,7 @@ wiki page.
 | ------------------------------ | ----------------------------------------- |
 | `upstream` / `bypass` / `pass` | Call upstream and terminate pre-phase     |
 | `error <code> <message>`       | Return HTTP error                         |
-| `redirect <url>`               | Redirect to URL                           |
+| `redirect <url>`               | Redirect to a URL; the target may use request-phase template variables |
 | `serve <dir_path>`             | Serve local files                         |
 | `serve_file <file_path>`       | Serve one local file                      |
 | `handle <name>`                | Dispatch to registered in-process handler |
@@ -509,6 +510,10 @@ $arg(Name)              # Query argument
 $form(Name)             # Form field
 $postform(Name)         # POST form field
 $cookie(Name)           # Cookie value
+$url_path(url)          # Escaped path of a URL
+$url_request_uri(url)   # Path and query of a URL
+$url_host(url)          # Host of a URL, including the port
+$url_scheme(url)        # Scheme of a URL
 
 # Function composition: pass result of one function to another
 $redacted($header(Authorization))   # Redact the Authorization header value
@@ -518,9 +523,15 @@ $redacted($cookie(session))         # Redact a cookie value
 # $redacted: masks a value, showing only first 2 and last 2 characters
 $redacted(value)                    # Redact a plain string
 
+# URL components compose with response variables
+$url_path($resp_header(Location))        # Path from a response header
+$url_request_uri($resp_header(Location)) # Path and query from a response header
+
 # Environment variables
 ${ENV_VAR}
 ```
+
+URL component variables accept a URL or path. The argument is expanded first, so they compose with response variables; empty or unparsable input resolves to an empty string. `$url_path` keeps percent-encoding, `$url_request_uri` drops the fragment, and `$url_host` includes the port. `redirect` targets use the same request-phase variables and reject response variables while the rule is parsed; write `$$` for a literal `$`.
 
 ## Dependency and Integration Map
 

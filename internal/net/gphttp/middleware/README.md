@@ -12,11 +12,14 @@ This package implements a flexible HTTP middleware system for GoDoxy. Middleware
 - **YAML Composition**: Define middleware chains in configuration files
 - **Bypass Rules**: Skip middleware based on request properties
 - **Entrypoint Overlay Promotion**: Promote route-local middleware entries with `bypass` into matching entrypoint middleware for HTTP routes
+- **Template Composition**: Nested variable expressions in request and response header values
 - **Dynamic Loading**: Load middleware definitions from files at runtime
 
 Response body rewriting is only applied to unencoded content. Known-size text-like responses (for example `text/*`, JSON, YAML, XML) are eligible, and HTML/XHTML responses may also be rewritten when their size is unknown or chunked, provided they stay within the rewrite buffer limit. Response status and headers can always be modified.
 
 Request-variable substitution reads request fields from the active outbound request. Upstream variables such as `$upstream_host` and `$upstream_url` resolve from the current route context, which is normally attached by the route / reverse-proxy layer before middleware executes.
+
+Template substitution is a single pass over the value, and a function argument may itself be a variable expression, for example `$url_path($resp_header(Location))`. In addition to `$arg`, `$header` and `$resp_header`, the middleware engine provides `$url_path`, `$url_request_uri`, `$url_host` and `$url_scheme`. Constructs that cannot be resolved are kept verbatim.
 
 ## Architecture
 
@@ -153,6 +156,7 @@ Semantics:
 - if the route-local middleware entry is **bypass-only**, it is consumed so the same middleware is not evaluated twice
 - if the route-local middleware entry contains additional options, only the bypass portion is consumed; the rest of the route-local middleware still executes normally
 - if no matching entrypoint middleware exists, route-local middleware behavior is unchanged
+- bypass rules that require the response phase (`status`, `resp_header`) are never promoted; the whole list stays at route scope so the route-local middleware evaluates it
 
 `allow` (CIDRWhitelist) and `from` (RealIP) entries are address sources: a CIDR, a bare IP (a single host: /32 for IPv4, /128 for IPv6), or `host:<name>`, which matches the hostname's current A/AAAA addresses and follows DNS changes without a reload (see `internal/net/hostaddr`), or `set:<name>`, a named list from the root config's `address_sets` (see `internal/config`). Bypass rules accept the same forms in `remote`.
 
