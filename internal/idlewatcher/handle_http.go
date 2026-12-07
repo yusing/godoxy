@@ -117,12 +117,12 @@ func (w *Watcher) wakeFromHTTP(rw http.ResponseWriter, r *http.Request) (shouldN
 		if w.ready() {
 			return true
 		}
+		setNoStoreHeaders(rw.Header())
 		result, err := w.getFavIcon(r.Context())
 		if err != nil {
 			http.Error(rw, http.StatusText(result.StatusCode), result.StatusCode)
 			return false
 		}
-		setNoStoreHeaders(rw.Header())
 		serveStaticContent(rw, result.StatusCode, result.ContentType(), result.Icon)
 		return false
 	case idlewatcher.LoadingPageCSSPath:
