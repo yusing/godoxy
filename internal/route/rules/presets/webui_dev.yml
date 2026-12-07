@@ -3,17 +3,17 @@
   do: pass
 - name: protected
   on: |
-    !path glob("/@tanstack-start/*")
-    !path glob("/@vite-plugin-pwa/*")
-    !path glob("/__tsd/*")
-    !path glob("/src/*")
-    !path /@react-refresh
-    !path /@vite/client
-    !header Sec-Websocket-Protocol vite-hmr
+    !path glob("/@vite/*")
     !path glob("/@id/*")
+    !path glob("/@fs/*")
+    !path glob("/.svelte-kit/*")
+    !path glob("/_app/*")
+    !path glob("/node_modules/*")
+    !path glob("/src/*")
+    !header Sec-Websocket-Protocol vite-hmr
     !path glob("/api/v1/*")
     !path glob("/auth/*")
-    !path regex("([A-Za-z0-9_\-/]+)+\.(css|ts|js|mjs|svg|png|jpg|jpeg|gif|ico|webp|woff2?|eot|ttf|otf|txt)(\?.*)?")
+    !path regex("(?i)\\.(css|ts|mts|js|mjs|svelte|wasm|json|map|svg|png|jpg|jpeg|gif|ico|webp|woff2?|eot|ttf|otf|txt)$")
     !path /manifest.json
   do: require_auth
 - name: proxy to backend
