@@ -397,9 +397,8 @@ help = "Regenerate Swagger docs and sync api.json into the wiki."
 sandboxed = false
 cmd = '''
 set -e
-swag init --parseDependency --parseInternal --parseFuncBody -g handler.go -d internal/api -o internal/api/v1/docs
-python3 scripts/fix-swagger-json.py
-rm internal/api/v1/docs/docs.go
+go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --parseDependency --parseInternal --parseFuncBody --ot json -g handler.go -d internal/api -o internal/api/v1/docs
+go run ./scripts/fix-swagger
 if [ -d "{docs_dir}/public" ]; then
 	cp internal/api/v1/docs/swagger.json "{docs_dir}/public/api.json"
 fi
