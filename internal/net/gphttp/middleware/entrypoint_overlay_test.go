@@ -107,3 +107,79 @@ func TestQualifyBypassWithRoutePreservesCompositeRuleSemantics(t *testing.T) {
 	require.False(t, matches("/health", "other-route"))
 	require.False(t, matches("/metrics", "test-route"))
 }
+func TestBuildEntrypointRouteOverlaySkipsPostPhaseBypass(t *testing.T) {
+	t.Run("post_phase_only", func(t *testing.T) {
+		overlay, err := BuildEntrypointRouteOverlay(
+			"entrypoint",
+			[]map[string]any{{
+				"use": "ModifyResponse",
+			}},
+			"test-route",
+			map[string]OptionsRaw{
+				"modify_response": {
+					"bypass":      []string{"!status 3xx"},
+					"set_headers": map[string]any{"Location": "https://entrypoint.example.com"},
+				},
+			},
+		)
+
+		require.Nil(t, overlay)
+		require.ErrorIs(t, err, ErrNoEntrypointRouteOverlay)
+	})
+
+	t.Run("mixed_request_and_post_phase", func(t *testing.T) {
+		overlay, err := BuildEntrypointRouteOverlay(
+			"entrypoint",
+			[]map[string]any{{
+				"use": "ModifyResponse",
+			}},
+			"test-route",
+			map[string]OptionsRaw{
+				"modify_response": {
+					"bypass": []string{"path /health", "status 3xx"},
+				},
+			},
+		)
+
+		require.Nil(t, overlay)
+		require.ErrorIs(t, err, ErrNoEntrypointRouteOverlay)
+	})
+
+	t.Run("request_phase_still_promoted", func(t *testing.T) {
+		overlay, err := BuildEntrypointRouteOverlay(
+			"entrypoint",
+			[]map[string]any{{
+				"use": "ModifyResponse",
+			}},
+			"test-route",
+			map[string]OptionsRaw{
+				"modify_response": {
+					"bypass":      []string{"path /health"},
+					"set_headers": map[string]any{"Location": "https://entrypoint.example.com"},
+				},
+			},
+		)
+
+		require.NoError(t, err)
+		require.NotNil(t, overlay)
+		require.NotNil(t, overlay.Middleware)
+		require.Contains(t, overlay.ConsumedBypass, "modifyresponse")
+		require.Empty(t, overlay.ConsumedMiddlewares)
+	})
+}
+
+func TestRuleOnPhaseReportsRequiredPhase(t *testing.T) {
+	var post rules.RuleOn
+	require.NoError(t, post.Parse("status 3xx"))
+	require.Equal(t, rules.PhasePost, post.Phase())
+	require.True(t, post.Phase().IsPostRule())
+
+	var requestOnly rules.RuleOn
+	require.NoError(t, requestOnly.Parse("path /health"))
+	require.Equal(t, rules.PhaseNone, requestOnly.Phase())
+	require.False(t, requestOnly.Phase().IsPostRule())
+
+	var mixed rules.RuleOn
+	require.NoError(t, mixed.Parse("path /health & resp_header X-Test yes"))
+	require.True(t, mixed.Phase().IsPostRule())
+}
