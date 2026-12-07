@@ -256,6 +256,35 @@ func TestFindIconRejectsNonImageResponses(t *testing.T) {
 		require.Equal(t, "image/svg+xml", result.ContentType())
 	})
 
+	t.Run("svg xml with leading comment accepted", func(t *testing.T) {
+		r := newStubIconRoute(t)
+		r.mon.status = health.StatusHealthy
+		r.handler = func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<!-- icon --><svg xmlns="http://www.w3.org/2000/svg"></svg>`))
+		}
+
+		result, err := FindIcon(t.Context(), r, "/", icons.VariantNone)
+		require.NoError(t, err)
+		require.Equal(t, "image/svg+xml", result.ContentType())
+	})
+
+	t.Run("non-svg xml containing svg tag rejected", func(t *testing.T) {
+		r := newStubIconRoute(t)
+		r.mon.status = health.StatusHealthy
+		r.handler = func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<?xml version="1.0"?><doc><secret>top-secret</secret><svg/></doc>`))
+		}
+
+		result, err := FindIcon(t.Context(), r, "/", icons.VariantNone)
+		require.Error(t, err)
+		require.Equal(t, http.StatusNotFound, result.StatusCode)
+		require.Empty(t, result.Icon)
+	})
+
 	t.Run("detected png without content-type accepted", func(t *testing.T) {
 		pngHeader := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13}
 		r := newStubIconRoute(t)

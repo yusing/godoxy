@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -317,9 +318,14 @@ func isSVGPayload(data []byte) bool {
 	if len(trimmed) == 0 {
 		return false
 	}
-	lower := bytes.ToLower(trimmed)
-	if bytes.HasPrefix(lower, []byte("<svg")) {
-		return true
+	dec := xml.NewDecoder(bytes.NewReader(trimmed))
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if se, ok := tok.(xml.StartElement); ok {
+			return strings.EqualFold(se.Name.Local, "svg")
+		}
 	}
-	return bytes.HasPrefix(lower, []byte("<?xml")) && bytes.Contains(lower, []byte("<svg"))
 }
