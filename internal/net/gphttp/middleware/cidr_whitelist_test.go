@@ -240,3 +240,24 @@ func TestCIDRWhitelistReappliesAfterRouteHandoff(t *testing.T) {
 	require.Equal(t, http.StatusOK, status(false))
 	require.Equal(t, http.StatusForbidden, status(true))
 }
+
+// TestCIDRWhitelistDoesNotBypassOnResponsePhaseRule ensures a response-phase bypass rule
+// (e.g. "!resp_header Location") never bypasses a request-phase allowlist before a response exists.
+func TestCIDRWhitelistDoesNotBypassOnResponsePhaseRule(t *testing.T) {
+	mid, err := BuildMiddlewareFromChainRaw("entrypoint", []map[string]any{
+		{
+			"use":    "cidr_whitelist",
+			"allow":  []string{"10.0.0.0/8"},
+			"bypass": []string{"route app & !resp_header Location"},
+		},
+	})
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/private", nil)
+	req.RemoteAddr = net.JoinHostPort("192.168.2.100", "1234")
+	rec := httptest.NewRecorder()
+	mid.ServeHTTP(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}, rec, req)
+	require.Equal(t, http.StatusForbidden, rec.Code)
+}

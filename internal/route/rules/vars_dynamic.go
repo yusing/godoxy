@@ -210,7 +210,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			description: makeLines(
 				"Escaped path component of a URL.",
 				"Keeps percent-encoding as written, so %2F stays distinct from a path separator.",
-				"The argument is expanded first, then parsed as a URL.",
+				"An argument starting with '$' is expanded first, then parsed as a URL.",
 				"Returns an empty string when the argument is empty or not a valid URL.",
 				"A URL with an authority or opaque part but no path yields '/'.",
 				"$"+VarURLPath+"($resp_header(Location))",
@@ -229,7 +229,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			description: makeLines(
 				"Request URI of a URL: path and query for hierarchical URLs, opaque part otherwise.",
 				"Keeps percent-encoding and drops the fragment.",
-				"The argument is expanded first, then parsed as a URL.",
+				"An argument starting with '$' is expanded first, then parsed as a URL.",
 				"Returns an empty string when the argument is empty or not a valid URL.",
 				"$"+VarURLRequestURI+"($resp_header(Location))",
 				"$"+VarURLRequestURI+"(https://upstream:8080/a%2Fb/c?x=1)",
@@ -246,7 +246,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			command: "$" + VarURLHost,
 			description: makeLines(
 				"Host of a URL, including the port when present.",
-				"The argument is expanded first, then parsed as a URL.",
+				"An argument starting with '$' is expanded first, then parsed as a URL.",
 				"Returns an empty string when the argument is empty or not a valid URL; path-relative references yield an empty string, protocol-relative references yield their host.",
 				"$"+VarURLHost+"($resp_header(Location))",
 			),
@@ -262,7 +262,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			command: "$" + VarURLScheme,
 			description: makeLines(
 				"Scheme of a URL.",
-				"The argument is expanded first, then parsed as a URL.",
+				"An argument starting with '$' is expanded first, then parsed as a URL.",
 				"Returns an empty string when the argument is empty, not a valid URL, or a relative reference (including protocol-relative).",
 				"$"+VarURLScheme+"($resp_header(Location))",
 			),

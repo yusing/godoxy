@@ -363,20 +363,8 @@ var commands = map[string]struct {
 				parsedArgs, err = validateURL(args)
 				return
 			}
-			tmplPhase, tmpl, err := validateTemplate(args[0], false)
-			if err != nil {
-				return phase, nil, err
-			}
-			// redirect terminates the request, response variables are never available.
-			if tmplPhase.IsPostRule() {
-				return phase, nil, ErrInvalidArguments.Withf("redirect runs in the request phase, response variables are not supported")
-			}
-			// An absolute target must keep a literal host: a variable in the host
-			// position would let request data choose the destination host.
-			if authority, ok := absoluteTemplateAuthority(args[0]); ok && authority == "" {
-				return phase, nil, ErrInvalidArguments.Withf("redirect target must not contain variables in the host")
-			}
-			return phase, tmpl, nil
+			parsedArgs, err = validateRedirectTemplate(args[0])
+			return
 		},
 		build: func(args any) HandlerFunc {
 			if target, ok := args.(*nettypes.URL); ok {
@@ -388,18 +376,24 @@ var commands = map[string]struct {
 			}
 			tmpl := args.(templateString)
 			return func(w *httputils.ResponseModifier, r *http.Request, upstream http.HandlerFunc) error {
+				fail := func(err error) error {
+					w.AppendError("executing pre rule (redirect): %w", err)
+					w.Header().Del("Location")
+					http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+					return errTerminateRule
+				}
 				var buf strings.Builder
 				if _, err := tmpl.ExpandVars(w, r, &buf); err != nil {
-					return err
+					return fail(err)
 				}
 				target := buf.String()
 				if target == "" {
-					return errors.New("redirect target expanded to an empty string")
+					return fail(errors.New("redirect target expanded to an empty string"))
 				}
 				// The expanded target can carry request data such as header values,
 				// so the error describes the shape violation, never the target itself.
 				if err := validateDynamicRedirectTarget(tmpl.string, target); err != nil {
-					return fmt.Errorf("redirect target: %w", err)
+					return fail(fmt.Errorf("redirect target: %w", err))
 				}
 				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 				return errTerminateRule
@@ -790,6 +784,20 @@ type (
 
 // absoluteTemplateAuthority reports whether tmpl is absolute ("://" before '/', '?' or '#')
 // and returns the literal prefix of its authority segment before any '$'.
+func validateRedirectTemplate(raw string) (templateString, error) {
+	tmplPhase, tmpl, err := validateTemplate(raw, false)
+	if err != nil {
+		return templateString{}, err
+	}
+	if tmplPhase.IsPostRule() {
+		return templateString{}, ErrInvalidArguments.Withf("redirect runs in the request phase, response variables are not supported")
+	}
+	if authority, ok := absoluteTemplateAuthority(raw); ok && authority == "" {
+		return templateString{}, ErrInvalidArguments.Withf("redirect target must not contain variables in the host")
+	}
+	return tmpl, nil
+}
+
 func absoluteTemplateAuthority(tmpl string) (literalAuthority string, ok bool) {
 	sep := strings.Index(tmpl, "://")
 	if sep <= 0 || strings.IndexAny(tmpl[:sep], "/?#") != -1 {
@@ -801,6 +809,15 @@ func absoluteTemplateAuthority(tmpl string) (literalAuthority string, ok bool) {
 	}
 	if end := strings.IndexByte(authority, '$'); end != -1 {
 		authority = authority[:end]
+	}
+	if authority == "" {
+		return "", true
+	}
+	if parsed, err := nettypes.ParseURL(tmpl[:sep] + "://" + authority); err == nil && parsed.Host != "" {
+		if parsed.User != nil {
+			return "", true
+		}
+		return parsed.Host, true
 	}
 	return authority, true
 }

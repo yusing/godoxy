@@ -11,7 +11,7 @@ This package implements a flexible HTTP middleware system for GoDoxy. Middleware
 - **Middleware Chaining**: Compose multiple middleware in priority order
 - **YAML Composition**: Define middleware chains in configuration files
 - **Bypass Rules**: Skip middleware based on request properties
-- **Entrypoint Overlay Promotion**: Promote route-local middleware entries with `bypass` into matching entrypoint middleware for HTTP routes, consuming the route entry when its whole bypass moves into that chain
+- **Entrypoint Overlay Promotion**: Promote route-local middleware entries with `bypass` into matching entrypoint middleware for HTTP routes, consuming bypass-only route entries when their whole bypass moves into that chain (entries with additional options stay route-local)
 - **Template Composition**: Nested variable expressions in request and response header values
 - **Dynamic Loading**: Load middleware definitions from files at runtime
 

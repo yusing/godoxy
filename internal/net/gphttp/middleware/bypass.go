@@ -25,6 +25,21 @@ func (b Bypass) ShouldBypass(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// ShouldBypassReq evaluates only request-phase bypass rules so response-phase
+// matchers (e.g. "!resp_header Location") never match before an upstream response exists.
+func (b Bypass) ShouldBypassReq(w http.ResponseWriter, r *http.Request) bool {
+	for _, rule := range b {
+		if rule.Phase().IsPostRule() {
+			continue
+		}
+		if rule.Check(w, r) {
+			log.Debug().Str("rule_matched", rule.String()).Str("url", r.Host+r.URL.Path).Msg("bypassing request")
+			return true
+		}
+	}
+	return false
+}
+
 type checkBypass struct {
 	name string
 
@@ -85,7 +100,7 @@ func (c *checkBypass) shouldModReqBypass(w http.ResponseWriter, r *http.Request)
 	if isRouteBypassPromoted(r, c.name) {
 		return false
 	}
-	return c.bypass.ShouldBypass(w, r)
+	return c.bypass.ShouldBypassReq(w, r)
 }
 
 // shouldModResBypass checks if the modify response should be bypassed.

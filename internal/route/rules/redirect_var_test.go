@@ -266,3 +266,44 @@ status 3xx {
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 	assert.Equal(t, "https://entry.example/dir/?x=1", w.Header().Get("Location"))
 }
+
+func TestRedirectRejectedTerminatesBeforeFallbackRule(t *testing.T) {
+	var rules Rules
+	require.NoError(t, rules.Parse(`
+path /go {
+  redirect $header(X-Target)
+}
+path glob(/*) {
+  upstream
+}`))
+
+	upstreamCalled := false
+	handler := rules.BuildHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamCalled = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "http://entry.example/go", nil)
+	req.Header.Set("X-Target", "https://evil.example/ok")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	assert.False(t, upstreamCalled)
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Empty(t, w.Header().Get("Location"))
+}
+
+func TestRedirectEscapedLiteralHostAllowed(t *testing.T) {
+	var rules Rules
+	require.NoError(t, rules.Parse(`
+path glob(/old/*) {
+  redirect http://[fe80::1%25eth0]/new$req_uri
+}`))
+
+	handler := rules.BuildHandler(mockUpstream(http.StatusOK, "should not be called"))
+	req := httptest.NewRequest(http.MethodGet, "http://entry.example/old/page?a=1", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusTemporaryRedirect, w.Code)
+	assert.Equal(t, "http://[fe80::1%25eth0]/new/old/page?a=1", w.Header().Get("Location"))
+}

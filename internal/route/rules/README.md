@@ -556,9 +556,9 @@ $url_request_uri($resp_header(Location)) # Path and query from a response header
 ${ENV_VAR}
 ```
 
-URL component variables accept a URL or path. The argument is expanded first, so they compose with response variables; empty or unparsable input resolves to an empty string. `$url_path` keeps percent-encoding and yields `/` for a URL that has an authority or an opaque part but no path; `$url_request_uri` returns the escaped path and query for hierarchical URLs (`/` when such a URL has no path), the opaque part otherwise (`mailto:a@example.com` stays `mailto:a@example.com`), and drops the fragment; `$url_host` includes the port.
+URL component variables accept a URL or path. An argument starting with `$` is expanded first, so they compose with response variables; empty or unparsable input resolves to an empty string. `$url_path` keeps percent-encoding and yields `/` for a URL that has an authority or an opaque part but no path; `$url_request_uri` returns the escaped path and query for hierarchical URLs (`/` when such a URL has no path), the opaque part otherwise (`mailto:a@example.com` yields `a@example.com`), and drops the fragment; `$url_host` includes the port.
 
-`$req_path` is the percent-decoded path (`URL.Path`), so an encoded separator no longer stands apart from a literal one. `$req_uri` is the escaped path plus the query string without the fragment (`URL.RequestURI`), so a rewritten request path keeps its original escaping.
+`$req_path` is the percent-decoded path (`URL.Path`), so an encoded separator no longer stands apart from a literal one. `$req_uri` is the escaped path plus the query string without the fragment (`URL.RequestURI`), keeping its original escaping unless an earlier `rewrite` cleared `RawPath`.
 
 `redirect` targets use the same request-phase variables and reject response variables while the rule is parsed; see [Redirect targets](#redirect-targets) for the target rules.
 
