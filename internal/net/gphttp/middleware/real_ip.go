@@ -24,7 +24,8 @@ type (
 			the last address sent in the request header field defined by the Header field.
 			If recursive search is enabled,
 			the original client address that matches one of the trusted addresses is replaced by
-			the last non-trusted address sent in the request header field.
+			the last non-trusted address sent in the request header field; traversal walks
+			right-to-left and stops without rewriting if an invalid token is encountered first.
 		*/
 		Recursive bool
 	}
@@ -90,15 +91,40 @@ func (ri *realIP) setRealIP(req *http.Request) {
 	lastNonTrustedIP := ""
 
 	if !ri.Recursive {
-		lastNonTrustedIP = parseRealIPHeaderValue(realIPs[len(realIPs)-1])
+		lastVal := realIPs[len(realIPs)-1]
+		if idx := strings.LastIndexByte(lastVal, ','); idx >= 0 {
+			lastVal = lastVal[idx+1:]
+		}
+		_, lastNonTrustedIP = parseRealIPHeaderValue(lastVal)
 	} else {
-		for _, r := range realIPs {
-			ip := parseRealIPHeaderValue(r)
-			if ip == "" {
-				continue
+		for i := len(realIPs) - 1; i >= 0; i-- {
+			rem := realIPs[i]
+			stop := false
+			for {
+				var token string
+				idx := strings.LastIndexByte(rem, ',')
+				if idx >= 0 {
+					token = rem[idx+1:]
+					rem = rem[:idx]
+				} else {
+					token = rem
+				}
+				ip, ipStr := parseRealIPHeaderValue(token)
+				if ip == nil {
+					stop = true
+					break
+				}
+				if !ri.isInCIDRList(ip) {
+					lastNonTrustedIP = ipStr
+					stop = true
+					break
+				}
+				if idx < 0 {
+					break
+				}
 			}
-			if !ri.isInCIDRList(net.ParseIP(ip)) {
-				lastNonTrustedIP = ip
+			if stop {
+				break
 			}
 		}
 	}
@@ -116,17 +142,17 @@ func (ri *realIP) setRealIP(req *http.Request) {
 	req.Header.Set(httpheaders.HeaderXRealIP, lastNonTrustedIP)
 }
 
-func parseRealIPHeaderValue(value string) string {
+func parseRealIPHeaderValue(value string) (net.IP, string) {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return ""
+		return nil, ""
 	}
 	if host, _, err := net.SplitHostPort(value); err == nil {
 		value = host
 	}
 	ip := net.ParseIP(value)
 	if ip == nil {
-		return ""
+		return nil, ""
 	}
-	return ip.String()
+	return ip, ip.String()
 }
