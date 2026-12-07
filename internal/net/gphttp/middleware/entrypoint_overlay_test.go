@@ -1,9 +1,12 @@
 package middleware
 
 import (
+	"bytes"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/require"
 	"github.com/yusing/godoxy/internal/route/routes"
 	"github.com/yusing/godoxy/internal/route/rules"
@@ -182,4 +185,31 @@ func TestRuleOnPhaseReportsRequiredPhase(t *testing.T) {
 	var mixed rules.RuleOn
 	require.NoError(t, mixed.Parse("path /health & resp_header X-Test yes"))
 	require.True(t, mixed.Phase().IsPostRule())
+}
+
+func TestBuildEntrypointRouteOverlayLogsSkippedPromotion(t *testing.T) {
+	var buf bytes.Buffer
+	original := log.Logger
+	log.Logger = zerolog.New(&buf)
+	t.Cleanup(func() { log.Logger = original })
+
+	overlay, err := BuildEntrypointRouteOverlay(
+		"entrypoint",
+		[]map[string]any{{"use": "ModifyResponse"}},
+		"test-route",
+		map[string]OptionsRaw{
+			"modify_response": {
+				"bypass": []string{"!status 3xx"},
+			},
+		},
+	)
+
+	require.Nil(t, overlay)
+	require.ErrorIs(t, err, ErrNoEntrypointRouteOverlay)
+
+	out := buf.String()
+	require.Contains(t, out, "response phase")
+	require.Contains(t, out, "test-route")
+	require.Contains(t, out, "modify_response")
+	require.Contains(t, out, "!status 3xx")
 }

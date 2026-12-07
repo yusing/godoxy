@@ -232,7 +232,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 		help: Help{
 			command: "$" + VarURLRequestURI,
 			description: makeLines(
-				"Path and query of a URL, as sent in the request line.",
+				"Request URI of a URL: path and query for hierarchical URLs, opaque part otherwise.",
 				"Keeps percent-encoding and drops the fragment.",
 				"The argument is expanded first, then parsed as a URL.",
 				"Returns an empty string when the argument is empty or not a valid URL.",
@@ -257,7 +257,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			description: makeLines(
 				"Host of a URL, including the port when present.",
 				"The argument is expanded first, then parsed as a URL.",
-				"Returns an empty string when the argument is empty, not a valid URL, or a relative reference.",
+				"Returns an empty string when the argument is empty or not a valid URL; path-relative references yield an empty string, protocol-relative references yield their host.",
 				"$"+VarURLHost+"($resp_header(Location))",
 			),
 			args: helpArgs(
@@ -278,7 +278,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			description: makeLines(
 				"Scheme of a URL.",
 				"The argument is expanded first, then parsed as a URL.",
-				"Returns an empty string when the argument is empty, not a valid URL, or a relative reference.",
+				"Returns an empty string when the argument is empty, not a valid URL, or a relative reference (including protocol-relative).",
 				"$"+VarURLScheme+"($resp_header(Location))",
 			),
 			args: helpArgs(

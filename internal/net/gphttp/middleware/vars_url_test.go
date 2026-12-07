@@ -207,3 +207,11 @@ func TestVarReplaceMalformedVars(t *testing.T) {
 	// trailing dollar signs are kept
 	expect.Equal(t, varReplace(req, nil, "cost: 5$"), "cost: 5$")
 }
+
+func TestVarReplaceResponseHeaderKeepsFragment(t *testing.T) {
+	req := newVarsTestRequest(t, "https://entry.example/", nil)
+	resp := newVarsTestResponse("http://origin.internal:8443/a#frag")
+
+	expect.Equal(t, varReplace(req, resp, "$resp_header(Location)"), "http://origin.internal:8443/a#frag")
+	expect.Equal(t, varReplace(req, resp, "$url_path($resp_header(Location))"), "/a")
+}

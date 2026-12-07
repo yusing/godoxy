@@ -104,3 +104,24 @@ path /go {
 		})
 	}
 }
+
+func TestRuleRewriteLocationComposition(t *testing.T) {
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "http://origin.internal:8443/dir/?x=1")
+		w.WriteHeader(http.StatusMovedPermanently)
+	})
+
+	var rules Rules
+	require.NoError(t, rules.Parse(`
+status 3xx {
+  set resp_header Location https://entry.example$url_request_uri($resp_header(Location))
+}`))
+
+	handler := rules.BuildHandler(upstream)
+	req := httptest.NewRequest(http.MethodGet, "http://entry.example/dir", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusMovedPermanently, w.Code)
+	assert.Equal(t, "https://entry.example/dir/?x=1", w.Header().Get("Location"))
+}
