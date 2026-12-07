@@ -36,3 +36,15 @@ func TestNoRedirectWhenSharedHTTPSDisabled(t *testing.T) {
 	expect.Equal(t, result.ResponseStatus, http.StatusOK)
 	expect.Equal(t, result.ResponseHeaders.Get("Location"), "")
 }
+
+func TestRedirectIgnoresSpoofedForwardedProto(t *testing.T) {
+	result, err := newMiddlewareTest(RedirectHTTP, &testArgs{
+		reqURL: mustParseURL("http://example.com/secure"),
+		headers: http.Header{
+			"X-Forwarded-Proto": []string{"https"},
+		},
+	})
+	expect.NoError(t, err)
+	expect.Equal(t, result.ResponseStatus, http.StatusPermanentRedirect)
+	expect.Equal(t, result.ResponseHeaders.Get("Location"), "https://example.com/secure")
+}

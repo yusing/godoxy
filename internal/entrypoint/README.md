@@ -176,6 +176,7 @@ Runtime behavior is optimized for the common no-stream-route case:
 - When configured, route-level inbound mTLS overrides are not supported.
 - Without a global profile, route-level inbound mTLS may still select profiles by TLS SNI.
 - For a route that enforces client certificates, the route matched from the HTTP `Host` and the route matched from TLS SNI must be the same route (compared by route identity/key after `FindRoute`). That resolution is the entrypoint's route table, not DNS or any external name resolution.
+- Cleartext HTTP requests (`req.TLS == nil`) are rejected with `421 Misdirected Request` whenever either a global `inbound_mtls_profile` or a route-level `inbound_mtls_profile` applies.
 
 ### Strict SNI
 

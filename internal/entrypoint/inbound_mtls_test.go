@@ -311,6 +311,57 @@ func TestResolveRequestRouteLeavesOpenAndUnknownHostsUnchanged(t *testing.T) {
 	})
 }
 
+func TestResolveRequestRouteRejectsCleartextForMTLS(t *testing.T) {
+	t.Run("per-route mTLS rejects cleartext HTTP", func(t *testing.T) {
+		ep := NewTestEntrypoint(t, nil)
+		ep.SetFindRouteDomains([]string{".example.com"})
+		srv := newTestHTTPServer(t, ep)
+		srv.AddRoute(newFakeHTTPRoute(t, "secure-app", "route"))
+		srv.AddRoute(newFakeHTTPRoute(t, "open-app", ""))
+		require.NoError(t, ep.SetInboundMTLSProfiles(map[string]types.InboundMTLSProfile{
+			"route": {UseSystemCAs: true},
+		}))
+
+		req := httptest.NewRequest(http.MethodGet, "http://secure-app.example.com", nil)
+		req.Host = "secure-app.example.com"
+		route, err := srv.resolveRequestRoute(req)
+		require.Nil(t, route)
+		require.ErrorIs(t, err, errSecureRouteRequiresTLS)
+
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusMisdirectedRequest, rec.Code)
+
+		// Non-mTLS route remains accessible over cleartext HTTP.
+		openReq := httptest.NewRequest(http.MethodGet, "http://open-app.example.com", nil)
+		openReq.Host = "open-app.example.com"
+		openRoute, err := srv.resolveRequestRoute(openReq)
+		require.NoError(t, err)
+		require.NotNil(t, openRoute)
+		require.Equal(t, "open-app", openRoute.Name())
+	})
+
+	t.Run("global entrypoint mTLS rejects cleartext HTTP", func(t *testing.T) {
+		ep := NewTestEntrypoint(t, &Config{InboundMTLSProfile: "global"})
+		ep.SetFindRouteDomains([]string{".example.com"})
+		srv := newTestHTTPServer(t, ep)
+		srv.AddRoute(newFakeHTTPRoute(t, "app", ""))
+		require.NoError(t, ep.SetInboundMTLSProfiles(map[string]types.InboundMTLSProfile{
+			"global": {UseSystemCAs: true},
+		}))
+
+		req := httptest.NewRequest(http.MethodGet, "http://app.example.com", nil)
+		req.Host = "app.example.com"
+		route, err := srv.resolveRequestRoute(req)
+		require.Nil(t, route)
+		require.ErrorIs(t, err, errSecureRouteRequiresTLS)
+
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusMisdirectedRequest, rec.Code)
+	})
+}
+
 func TestInboundMTLSGlobalHandshake(t *testing.T) {
 	ca, srv, client, err := agentcert.NewAgent()
 	require.NoError(t, err)
