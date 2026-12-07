@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/yusing/godoxy/internal/health"
+	"github.com/yusing/godoxy/internal/homepage"
 	"github.com/yusing/godoxy/internal/homepage/icons"
 	iconfetch "github.com/yusing/godoxy/internal/homepage/icons/fetch"
 	idlewatchertypes "github.com/yusing/godoxy/internal/idlewatcher/runtime"
@@ -210,12 +211,75 @@ func TestServeHTTPFavIconDoesNotWakeNappingContainer(t *testing.T) {
 	rec := httptest.NewRecorder()
 	w.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://example.com"+idlewatchertypes.FavIconPath, nil))
 
-	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	require.Equal(t, "Not Found\n", rec.Body.String())
 	select {
 	case <-provider.started:
 		t.Fatal("favicon request woke a napping container")
 	default:
 	}
+}
+
+func TestServeHTTPFavIconReadyPassesThroughReverseProxyMiddlewares(t *testing.T) {
+	upstreamHit := false
+	upstream := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		upstreamHit = true
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(http.StatusOK)
+		_, _ = rw.Write([]byte(`{"secret":"should-not-leak"}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	targetURL, err := url.Parse(upstream.URL)
+	require.NoError(t, err)
+
+	rp := reverseproxy.NewReverseProxy("idlewatcher-favicon-auth", targetURL, upstream.Client().Transport)
+	rp.HandlerFunc = func(rw http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			http.Error(rw, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		rp.ServeHTTP(rw, r)
+	}
+
+	w, provider := newBlockingWakeWatcher(t)
+	w.rp = rp
+	w.setReady()
+	route := newIdlewatcherTestRoute("favicon-ready-auth", nil, nil)
+	route.targetURL = nettypes.NewURL(targetURL)
+	route.healthMon = w
+	w.route = &iconHTTPRoute{idlewatcherTestRoute: route, handler: w}
+
+	rec := httptest.NewRecorder()
+	w.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://example.com"+idlewatchertypes.FavIconPath, nil))
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.False(t, upstreamHit, "unauthenticated /favicon.ico must not bypass route middleware")
+	require.NotContains(t, rec.Body.String(), "should-not-leak")
+	require.Zero(t, provider.starts.Load())
+}
+
+func TestServeHTTPFavIconNappingDoesNotEchoUpstreamError(t *testing.T) {
+	iconServer := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusInternalServerError)
+		_, _ = rw.Write([]byte("internal-secret-error-body"))
+	}))
+	t.Cleanup(iconServer.Close)
+
+	w, _ := newBlockingWakeWatcher(t)
+	iconFullURL := iconServer.URL + "/icon.png"
+	iconURL := &icons.URL{Source: icons.SourceAbsolute, FullURL: &iconFullURL}
+	route := newIdlewatcherTestRoute("favicon-napping-err", nil, nil)
+	route.healthMon = w
+	w.route = &iconHTTPRoute{idlewatcherTestRoute: route, handler: w, icon: iconURL}
+
+	rec := httptest.NewRecorder()
+	w.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://example.com"+idlewatchertypes.FavIconPath, nil))
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Equal(t, "Internal Server Error\n", rec.Body.String())
+	require.NotContains(t, rec.Body.String(), "internal-secret-error-body")
+	require.NotContains(t, rec.Body.String(), "upstream error")
 }
 
 func TestFindIconDoesNotWakeOrRecurseThroughFavIcon(t *testing.T) {
@@ -797,6 +861,15 @@ func TestWaitForReadyBroadcastsReadyToAllWaiters(t *testing.T) {
 type iconHTTPRoute struct {
 	*idlewatcherTestRoute
 	handler http.Handler
+	icon    *icons.URL
+}
+
+func (r *iconHTTPRoute) HomepageItem() homepage.Item {
+	item := r.idlewatcherTestRoute.HomepageItem()
+	if r.icon != nil {
+		item.Icon = r.icon
+	}
+	return item
 }
 
 func (r *iconHTTPRoute) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
