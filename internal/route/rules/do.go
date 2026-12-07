@@ -379,6 +379,9 @@ var commands = map[string]struct {
 				if target == "" {
 					return errors.New("redirect target expanded to an empty string")
 				}
+				if err := validateDynamicRedirectTarget(target); err != nil {
+					return fmt.Errorf("redirect target %q: %w", target, err)
+				}
 				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 				return errTerminateRule
 			}
@@ -760,6 +763,30 @@ type (
 	onLogArgs    = Tuple3[zerolog.Level, io.WriteCloser, templateString]
 	onNotifyArgs = Tuple4[zerolog.Level, string, templateString, templateString]
 )
+
+// validateDynamicRedirectTarget keeps template-expanded redirect targets within
+// the same shape a static target would have: an absolute HTTP(S) URL, or a
+// root-relative path. Protocol-relative and non-HTTP schemes are rejected so a
+// template can not turn request data into an open redirect.
+func validateDynamicRedirectTarget(target string) error {
+	u, err := nettypes.ParseURL(target)
+	if err != nil {
+		return ErrInvalidArguments.With(err)
+	}
+	if u.Scheme != "" {
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return ErrInvalidArguments.Withf("unsupported scheme %q", u.Scheme)
+		}
+		return nil
+	}
+	if u.Host != "" {
+		return ErrInvalidArguments.Withf("target must not be protocol relative")
+	}
+	if !strings.HasPrefix(u.Path, "/") {
+		return ErrInvalidArguments.Withf("relative target must start with '/'")
+	}
+	return nil
+}
 
 // Parse implements strutils.Parser.
 func (cmd *Command) Parse(v string) error {

@@ -115,6 +115,11 @@ func buildPromotedRouteBypass(routeName, routeMiddlewareName string, routeOpts O
 	// instance applies it as written.
 	for _, rule := range routeBypass {
 		if rule.Phase().IsPostRule() {
+			log.Warn().
+				Str("route", routeName).
+				Str("middleware", routeMiddlewareName).
+				Str("rule", rule.String()).
+				Msg("bypass rule needs the response phase; keeping the bypass at route scope")
 			return nil, false, nil
 		}
 	}

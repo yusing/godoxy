@@ -175,6 +175,8 @@ var funcVarSubsMap = map[string]varFuncGetter{
 	},
 }
 
+// Keep the URL component semantics in sync with the rules package
+// (internal/route/rules/url_vars.go).
 // urlPart parses the single argument of a "$url_*" var and applies get.
 // An empty or unparsable argument resolves to an empty string.
 func urlPart(args []string, get func(*url.URL) string) (string, bool) {

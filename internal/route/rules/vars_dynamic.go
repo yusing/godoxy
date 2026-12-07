@@ -212,9 +212,9 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 				"Keeps percent-encoding as written, so %2F stays distinct from a path separator.",
 				"The argument is expanded first, then parsed as a URL.",
 				"Returns an empty string when the argument is empty or not a valid URL.",
-				"A URL with a host but no path yields '/'.",
-				helpExample("$"+VarURLPath, "$resp_header(Location)"),
-				helpExample("$"+VarURLPath, "https://upstream:8080/a%2Fb/c"),
+				"A URL with an authority or opaque part but no path yields '/'.",
+				"$"+VarURLPath+"($resp_header(Location))",
+				"$"+VarURLPath+"(https://upstream:8080/a%2Fb/c)",
 			),
 			args: helpArgs(
 				helpArg{"url", "URL text or the output of another variable expression."},
@@ -236,8 +236,8 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 				"Keeps percent-encoding and drops the fragment.",
 				"The argument is expanded first, then parsed as a URL.",
 				"Returns an empty string when the argument is empty or not a valid URL.",
-				helpExample("$"+VarURLRequestURI, "$resp_header(Location)"),
-				helpExample("$"+VarURLRequestURI, "https://upstream:8080/a%2Fb/c?x=1"),
+				"$"+VarURLRequestURI+"($resp_header(Location))",
+				"$"+VarURLRequestURI+"(https://upstream:8080/a%2Fb/c?x=1)",
 			),
 			args: helpArgs(
 				helpArg{"url", "URL text or the output of another variable expression."},
@@ -258,7 +258,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 				"Host of a URL, including the port when present.",
 				"The argument is expanded first, then parsed as a URL.",
 				"Returns an empty string when the argument is empty, not a valid URL, or a relative reference.",
-				helpExample("$"+VarURLHost, "$resp_header(Location)"),
+				"$"+VarURLHost+"($resp_header(Location))",
 			),
 			args: helpArgs(
 				helpArg{"url", "URL text or the output of another variable expression."},
@@ -279,7 +279,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 				"Scheme of a URL.",
 				"The argument is expanded first, then parsed as a URL.",
 				"Returns an empty string when the argument is empty, not a valid URL, or a relative reference.",
-				helpExample("$"+VarURLScheme, "$resp_header(Location)"),
+				"$"+VarURLScheme+"($resp_header(Location))",
 			),
 			args: helpArgs(
 				helpArg{"url", "URL text or the output of another variable expression."},

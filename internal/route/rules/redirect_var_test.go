@@ -70,3 +70,37 @@ path /old {
 }`)
 	require.ErrorIs(t, err, ErrInvalidArguments, "response variables are not available in a request-phase redirect")
 }
+
+func TestRedirectVar_RejectsUnsafeExpandedTarget(t *testing.T) {
+	tests := []struct {
+		name         string
+		target       string
+		wantStatus   int
+		wantLocation string
+	}{
+		{"protocol_relative", "//evil.example/x", http.StatusInternalServerError, ""},
+		{"non_http_scheme", "javascript:alert(1)", http.StatusInternalServerError, ""},
+		{"relative_without_slash", "relative/path", http.StatusInternalServerError, ""},
+		{"absolute_https", "https://entry.example/ok", http.StatusTemporaryRedirect, "https://entry.example/ok"},
+		{"root_relative", "/ok", http.StatusTemporaryRedirect, "/ok"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var rules Rules
+			require.NoError(t, rules.Parse(`
+path /go {
+  redirect $header(X-Target)
+}`))
+
+			handler := rules.BuildHandler(mockUpstream(http.StatusOK, "should not be called"))
+			req := httptest.NewRequest(http.MethodGet, "/go", nil)
+			req.Header.Set("X-Target", tc.target)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+
+			assert.Equal(t, tc.wantStatus, w.Code)
+			assert.Equal(t, tc.wantLocation, w.Header().Get("Location"))
+		})
+	}
+}
