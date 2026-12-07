@@ -3,10 +3,10 @@ package middleware
 import (
 	"net"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/yusing/godoxy/internal/route/rules"
 	"github.com/yusing/godoxy/internal/route/routes"
 )
 
@@ -153,44 +153,19 @@ var funcVarSubsMap = map[string]varFuncGetter{
 		}
 		return resp.Header.Get(http.CanonicalHeaderKey(args[0])), true
 	},
-	VarURLPath: func(_ *http.Request, _ *http.Response, args []string) (string, bool) {
-		return urlPart(args, func(u *url.URL) string {
-			if path := u.EscapedPath(); path != "" {
-				return path
-			}
-			if u.Host != "" || u.Opaque != "" {
-				return "/"
-			}
-			return ""
-		})
-	},
-	VarURLRequestURI: func(_ *http.Request, _ *http.Response, args []string) (string, bool) {
-		return urlPart(args, (*url.URL).RequestURI)
-	},
-	VarURLHost: func(_ *http.Request, _ *http.Response, args []string) (string, bool) {
-		return urlPart(args, func(u *url.URL) string { return u.Host })
-	},
-	VarURLScheme: func(_ *http.Request, _ *http.Response, args []string) (string, bool) {
-		return urlPart(args, func(u *url.URL) string { return u.Scheme })
-	},
+	VarURLPath:       urlVarFunc(rules.URLPath),
+	VarURLRequestURI: urlVarFunc(rules.URLRequestURI),
+	VarURLHost:       urlVarFunc(rules.URLHost),
+	VarURLScheme:     urlVarFunc(rules.URLScheme),
 }
 
-// Keep the URL component semantics in sync with the rules package
-// (internal/route/rules/url_vars.go).
-// urlPart parses the single argument of a "$url_*" var and applies get.
-// An empty or unparsable argument resolves to an empty string.
-func urlPart(args []string, get func(*url.URL) string) (string, bool) {
-	if len(args) != 1 {
-		return "", false
+func urlVarFunc(fn func(string) string) varFuncGetter {
+	return func(_ *http.Request, _ *http.Response, args []string) (string, bool) {
+		if len(args) != 1 {
+			return "", false
+		}
+		return fn(args[0]), true
 	}
-	if args[0] == "" {
-		return "", true
-	}
-	u, err := url.Parse(args[0])
-	if err != nil {
-		return "", true
-	}
-	return get(u), true
 }
 
 // varReplace expands the "$..." variables in s.

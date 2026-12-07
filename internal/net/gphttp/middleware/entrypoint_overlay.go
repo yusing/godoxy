@@ -48,7 +48,7 @@ var ErrNoEntrypointRouteOverlay = errors.New("no entrypoint route overlay")
 //
 // It returns [ErrNoEntrypointRouteOverlay] when entrypointDefs or routeMiddlewares is empty, or when no
 // route bypass was merged into any entrypoint definition. On success, ConsumedBypass lists canonical
-// middleware keys (see [canonicalMiddlewareKey]) whose bypass is applied by the entrypoint chain, and
+// middleware keys (see [CanonicalMiddlewareKey]) whose bypass is applied by the entrypoint chain, and
 // ConsumedMiddlewares lists keys of bypass-only entries whose route-local instance must be skipped. An empty
 // bypass (no rules, or only empty rule strings) neither promotes nor consumes anything.
 //
@@ -97,21 +97,15 @@ func BuildEntrypointRouteOverlay(
 
 		promotedAny = true
 		if bypassOnly {
-			// The whole bypass now lives in the entrypoint chain, response-phase rules
-			// included, and the entrypoint instance keeps its own configuration. Consume
-			// the route entry: its local instance would otherwise run with defaults (e.g.
-			// an empty allow list) and contradict the entrypoint.
-			consumedBypass = recordConsumedRouteBypass(consumedBypass, routeMiddlewareName)
-			consumedMiddlewares = recordConsumedRouteMiddleware(consumedMiddlewares, routeMiddlewareName)
+			consumedBypass = recordConsumedKey(consumedBypass, routeMiddlewareName)
+			consumedMiddlewares = recordConsumedKey(consumedMiddlewares, routeMiddlewareName)
 			continue
 		}
 		if needsResponsePhase {
-			// The entry keeps its route-local options and some of its rules were not
-			// promoted: those rules must stay effective at route scope, so no marker is
-			// recorded (a marker would short-circuit the local bypass).
+			// Keep local bypass active so unpromoted response-phase rules still run.
 			continue
 		}
-		consumedBypass = recordConsumedRouteBypass(consumedBypass, routeMiddlewareName)
+		consumedBypass = recordConsumedKey(consumedBypass, routeMiddlewareName)
 	}
 
 	if !promotedAny {
@@ -197,43 +191,22 @@ func mergePromotedBypassIntoEffectiveDefs(effectiveDefs []map[string]any, routeM
 	return matched, nil
 }
 
-// canonicalMiddlewareKey normalizes a route middleware key to the name its compiled
-// instance reports through [Middleware.Name]. Configuration keys and registry aliases
-// (e.g. "error_page", "response") and the registration names they resolve to
-// ("customErrorPage", "modifyResponse") differ, so a consumption key written from the
-// configuration key would never match the guard lookup, which uses the instance name
-// captured by checkBypass at construction time. Unknown names (compose middlewares)
-// fall back to the plain normalization.
-func canonicalMiddlewareKey(name string) string {
+// CanonicalMiddlewareKey normalizes a middleware config key or alias (e.g. "error_page",
+// "response") to the lowercase key of its compiled [Middleware.Name], falling back to
+// plain normalization for compose middlewares.
+func CanonicalMiddlewareKey(name string) string {
 	if mid, err := Get(name); err == nil {
 		return strutils.ToLowerNoSnake(mid.Name())
 	}
 	return strutils.ToLowerNoSnake(name)
 }
 
-// CanonicalMiddlewareKey exposes [canonicalMiddlewareKey] to callers that look up
-// route overlay consumption by configuration key, e.g. the entrypoint explain path.
-func CanonicalMiddlewareKey(name string) string {
-	return canonicalMiddlewareKey(name)
-}
-
-// recordConsumedRouteMiddleware marks the canonical route middleware key as consumed by the overlay.
-func recordConsumedRouteMiddleware(consumedMiddlewares map[string]struct{}, routeMiddlewareName string) map[string]struct{} {
-	if consumedMiddlewares == nil {
-		consumedMiddlewares = make(map[string]struct{})
+func recordConsumedKey(dst map[string]struct{}, name string) map[string]struct{} {
+	if dst == nil {
+		dst = make(map[string]struct{})
 	}
-	consumedMiddlewares[canonicalMiddlewareKey(routeMiddlewareName)] = struct{}{}
-	return consumedMiddlewares
-}
-
-// recordConsumedRouteBypass marks the canonical route middleware key whose promoted
-// bypass the entrypoint chain now applies.
-func recordConsumedRouteBypass(consumedBypass map[string]struct{}, routeMiddlewareName string) map[string]struct{} {
-	if consumedBypass == nil {
-		consumedBypass = make(map[string]struct{})
-	}
-	consumedBypass[canonicalMiddlewareKey(routeMiddlewareName)] = struct{}{}
-	return consumedBypass
+	dst[CanonicalMiddlewareKey(name)] = struct{}{}
+	return dst
 }
 
 // promotedClientIPOrderWarnings returns client IP order warnings that only the

@@ -369,11 +369,11 @@ func TestCanonicalMiddlewareKeyUsesMiddlewareName(t *testing.T) {
 		{"compose_chain", "composechain"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
-			require.Equal(t, tc.want, canonicalMiddlewareKey(tc.key))
+			require.Equal(t, tc.want, CanonicalMiddlewareKey(tc.key))
 			if def, err := Get(tc.key); err == nil {
-				require.Equal(t, strutils.ToLowerNoSnake(def.Name()), canonicalMiddlewareKey(tc.key))
+				require.Equal(t, strutils.ToLowerNoSnake(def.Name()), CanonicalMiddlewareKey(tc.key))
 			} else {
-				require.Equal(t, strutils.ToLowerNoSnake(tc.key), canonicalMiddlewareKey(tc.key))
+				require.Equal(t, strutils.ToLowerNoSnake(tc.key), CanonicalMiddlewareKey(tc.key))
 			}
 		})
 	}

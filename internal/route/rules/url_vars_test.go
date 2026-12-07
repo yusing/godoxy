@@ -65,10 +65,10 @@ func TestURLVars(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.wantPath, urlPath(tc.input), "urlPath")
-			require.Equal(t, tc.wantURI, urlRequestURI(tc.input), "urlRequestURI")
-			require.Equal(t, tc.wantHost, urlHost(tc.input), "urlHost")
-			require.Equal(t, tc.wantScheme, urlScheme(tc.input), "urlScheme")
+			require.Equal(t, tc.wantPath, URLPath(tc.input), "URLPath")
+			require.Equal(t, tc.wantURI, URLRequestURI(tc.input), "URLRequestURI")
+			require.Equal(t, tc.wantHost, URLHost(tc.input), "URLHost")
+			require.Equal(t, tc.wantScheme, URLScheme(tc.input), "URLScheme")
 		})
 	}
 }

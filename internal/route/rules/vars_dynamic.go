@@ -221,12 +221,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			),
 		},
 		phase: PhaseNone,
-		get: func(args []string, w *httputils.ResponseModifier, req *http.Request) (string, error) {
-			if len(args) != 1 {
-				return "", ErrExpectOneArg
-			}
-			return urlPath(args[0]), nil
-		},
+		get:   urlVarGet(URLPath),
 	},
 	VarURLRequestURI: {
 		help: Help{
@@ -244,12 +239,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			),
 		},
 		phase: PhaseNone,
-		get: func(args []string, w *httputils.ResponseModifier, req *http.Request) (string, error) {
-			if len(args) != 1 {
-				return "", ErrExpectOneArg
-			}
-			return urlRequestURI(args[0]), nil
-		},
+		get:   urlVarGet(URLRequestURI),
 	},
 	VarURLHost: {
 		help: Help{
@@ -265,12 +255,7 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			),
 		},
 		phase: PhaseNone,
-		get: func(args []string, w *httputils.ResponseModifier, req *http.Request) (string, error) {
-			if len(args) != 1 {
-				return "", ErrExpectOneArg
-			}
-			return urlHost(args[0]), nil
-		},
+		get:   urlVarGet(URLHost),
 	},
 	VarURLScheme: {
 		help: Help{
@@ -286,13 +271,17 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			),
 		},
 		phase: PhaseNone,
-		get: func(args []string, w *httputils.ResponseModifier, req *http.Request) (string, error) {
-			if len(args) != 1 {
-				return "", ErrExpectOneArg
-			}
-			return urlScheme(args[0]), nil
-		},
+		get:   urlVarGet(URLScheme),
 	},
+}
+
+func urlVarGet(fn func(string) string) func([]string, *httputils.ResponseModifier, *http.Request) (string, error) {
+	return func(args []string, _ *httputils.ResponseModifier, _ *http.Request) (string, error) {
+		if len(args) != 1 {
+			return "", ErrExpectOneArg
+		}
+		return fn(args[0]), nil
+	}
 }
 
 func getValueByKeyAtIndex[Values http.Header | url.Values](values Values, key string, index int) (string, error) {

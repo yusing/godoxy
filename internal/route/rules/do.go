@@ -788,21 +788,12 @@ type (
 	onNotifyArgs = Tuple4[zerolog.Level, string, templateString, templateString]
 )
 
-// absoluteTemplateAuthority reports whether tmpl is written in absolute form,
-// i.e. "://" appears before the first '/', '?' or '#', and returns the literal
-// part of its authority segment. The literal part ends at the first variable:
-// a variable in the host position extends the host, so the expanded host must
-// still equal that literal part exactly.
+// absoluteTemplateAuthority reports whether tmpl is absolute ("://" before '/', '?' or '#')
+// and returns the literal prefix of its authority segment before any '$'.
 func absoluteTemplateAuthority(tmpl string) (literalAuthority string, ok bool) {
 	sep := strings.Index(tmpl, "://")
-	if sep <= 0 {
+	if sep <= 0 || strings.IndexAny(tmpl[:sep], "/?#") != -1 {
 		return "", false
-	}
-	for i := 0; i < sep; i++ {
-		switch tmpl[i] {
-		case '/', '?', '#':
-			return "", false
-		}
 	}
 	authority := tmpl[sep+3:]
 	if end := strings.IndexAny(authority, "/?#"); end != -1 {
@@ -814,34 +805,21 @@ func absoluteTemplateAuthority(tmpl string) (literalAuthority string, ok bool) {
 	return authority, true
 }
 
-// validateDynamicRedirectTarget keeps template-expanded redirect targets within
-// the shape the template promised: an absolute HTTP(S) URL whose host is written
-// literally in the template, or a root-relative path. Protocol-relative targets,
-// non-HTTP schemes and userinfo are rejected, so a template can not turn request
-// data into an open redirect.
-//
-// Backslashes and control characters are rejected as well: browsers normalize
-// "/\host" to "//host", and control characters may be stripped or reinterpreted
-// before the target is parsed.
-//
-// Errors describe the violated shape only: the expanded target may carry request
-// data such as header values and must not reach the logs.
+// validateDynamicRedirectTarget ensures expanded targets are either an absolute HTTP(S) URL
+// whose host matches the literal template host, or a single-slash root-relative path.
+// Errors report the violated shape only so request data never leaks into logs.
 func validateDynamicRedirectTarget(tmpl, target string) error {
-	// "//host" is a network-path reference and "///host" is one as well once a
-	// browser normalizes it, even though it parses as a rooted path here, so
-	// reject the raw prefix before parsing instead of trusting the parsed shape.
 	if strings.HasPrefix(target, "//") {
 		return ErrInvalidArguments.Withf("target must not start with '//'")
 	}
 	if strings.ContainsRune(target, '\\') {
 		return ErrInvalidArguments.Withf("target must not contain a backslash")
 	}
-	if i := strings.IndexFunc(target, isRedirectControlChar); i != -1 {
+	if i := strings.IndexFunc(target, func(r rune) bool { return r < 0x20 || r == 0x7f }); i != -1 {
 		return ErrInvalidArguments.Withf("target must not contain a control character at position %d", i)
 	}
 	u, err := nettypes.ParseURL(target)
 	if err != nil {
-		// The parse error echoes the target, so report the shape violation only.
 		return ErrInvalidArguments.Withf("target is not a valid URL")
 	}
 	if u.Scheme != "" {
@@ -869,16 +847,7 @@ func validateDynamicRedirectTarget(tmpl, target string) error {
 	if !strings.HasPrefix(u.Path, "/") {
 		return ErrInvalidArguments.Withf("relative target must start with '/'")
 	}
-	if strings.HasPrefix(u.Path, "//") {
-		return ErrInvalidArguments.Withf("target path must be rooted at a single '/'")
-	}
 	return nil
-}
-
-// isRedirectControlChar reports whether r is a control character that must not
-// appear in a redirect target.
-func isRedirectControlChar(r rune) bool {
-	return r < 0x20 || r == 0x7f
 }
 
 // Parse implements strutils.Parser.
