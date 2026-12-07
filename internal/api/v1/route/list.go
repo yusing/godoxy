@@ -36,7 +36,7 @@ func Routes(c *gin.Context) {
 	}
 
 	provider := c.Query("provider")
-	c.JSON(http.StatusOK, routeResponses(ep, provider))
+	c.JSON(http.StatusOK, routeResponses(ep, provider, isReadOnlyBearer(c)))
 }
 
 func RoutesWS(c *gin.Context) {
@@ -48,15 +48,15 @@ func RoutesWS(c *gin.Context) {
 
 	provider := c.Query("provider")
 	websocket.PeriodicWrite(c, 3*time.Second, func() (any, error) {
-		return routeResponses(ep, provider), nil
+		return routeResponses(ep, provider, isReadOnlyBearer(c)), nil
 	})
 }
 
-func routeResponses(ep routing.Entrypoint, provider string) []routeResponse {
+func routeResponses(ep routing.Entrypoint, provider string, redact bool) []routeResponse {
 	rts := make([]routeResponse, 0, ep.NumRoutes())
 	for r := range ep.IterRoutes {
 		if provider == "" || r.ProviderName() == provider {
-			rts = append(rts, routeResponse{r, ep.PublicURLs(r)})
+			rts = append(rts, routeResponse{Route: r, PublicURLs: ep.PublicURLs(r), Redact: redact})
 		}
 	}
 	return rts
