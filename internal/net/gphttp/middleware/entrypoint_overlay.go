@@ -107,6 +107,18 @@ func buildPromotedRouteBypass(routeName, routeMiddlewareName string, routeOpts O
 		return nil, false, nil
 	}
 
+	// Response-phase matchers cannot guard an entrypoint middleware that runs
+	// before the response exists: promoting such a rule would disable the
+	// entrypoint's response handling and force the route-local instance to
+	// run instead, silently dropping shared response work (e.g. security
+	// headers). Keep the whole bypass list at route scope so the local
+	// instance applies it as written.
+	for _, rule := range routeBypass {
+		if rule.Phase().IsPostRule() {
+			return nil, false, nil
+		}
+	}
+
 	promotedBypass, err := qualifyBypassWithRoute(routeName, routeBypass)
 	if err != nil {
 		return nil, false, fmt.Errorf("route middleware %q bypass promotion: %w", routeMiddlewareName, err)
