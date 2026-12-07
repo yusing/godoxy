@@ -13,7 +13,6 @@ import (
 	"github.com/yusing/godoxy/internal/auth"
 	"github.com/yusing/godoxy/internal/common"
 	"github.com/yusing/godoxy/internal/config"
-	configtypes "github.com/yusing/godoxy/internal/config/types"
 	"github.com/yusing/godoxy/internal/dnsproviders"
 	"github.com/yusing/godoxy/internal/health"
 	"github.com/yusing/godoxy/internal/health/monitor"
@@ -89,7 +88,7 @@ func main() {
 
 	rules.InitAuthHandler(auth.AuthOrProceed)
 	result := config.Load(initializeRuntimeServices)
-	if !initialRuntimeReady(result) {
+	if !result.OK() {
 		// RuntimeManager already emitted the complete lifecycle report. Keep
 		// process policy separate so issue diagnostics are rendered exactly once.
 		log.Fatal().Msg("runtime activation failed, exiting")
@@ -119,13 +118,6 @@ func initializeRuntimeServices(ctx context.Context) error {
 		return fmt.Errorf("register API handlers: %w", err)
 	}
 	return nil
-}
-
-func initialRuntimeReady(result configtypes.ReloadResult) bool {
-	if !result.Committed {
-		return false
-	}
-	return result.Health == configtypes.ActivationHealthy || result.Health == configtypes.ActivationDegraded
 }
 
 func prepareDirectory(dir string) {

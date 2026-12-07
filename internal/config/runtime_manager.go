@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -17,16 +18,18 @@ import (
 	"github.com/yusing/godoxy/internal/routing"
 	gperr "github.com/yusing/goutils/errs"
 	"github.com/yusing/goutils/events"
-	"github.com/yusing/goutils/synk"
 	"github.com/yusing/goutils/task"
 )
 
 type managedState interface {
 	configtypes.State
-	PreparationIssues() []configtypes.ActivationIssue
+	prepare(configPath string) (warnings []configtypes.ActivationIssue, reject *configtypes.ActivationIssue)
+	commit()
+	activateProviders(task.Parent) routing.ProviderActivationReport
+	activateAPIServers(task.Parent) configtypes.APIActivationReport
 	discardTmpLog()
-	setStatus(configtypes.RuntimeStatus)
-	setActivation(configtypes.ActivationReport, []configtypes.ActivationIssue)
+	finalize(configtypes.ActivationReport, []configtypes.ActivationIssue) configtypes.ReloadResult
+	Stop(reason any)
 }
 
 type runtimeFactory func() managedState
@@ -61,6 +64,10 @@ func (metrics *processMetrics) Activate() configtypes.ComponentActivation {
 	return activation
 }
 
+type committedState struct {
+	state managedState
+}
+
 // RuntimeManager owns configuration transitions and process-lifetime runtime
 // services. A reload is serialized from preparation through its final report.
 type RuntimeManager struct {
@@ -69,7 +76,7 @@ type RuntimeManager struct {
 	history    *events.History
 
 	reloadMu sync.Mutex
-	active   synk.Value[configtypes.State]
+	active   atomic.Pointer[committedState]
 
 	metrics metricsService
 }
@@ -112,13 +119,17 @@ func (manager *RuntimeManager) Load(initializeRuntime func(context.Context) erro
 // to activate.
 //
 // Activation failures are returned in ReloadResult and determine runtime
-// health; they never restore the previous configuration.
+// status; they never restore the previous configuration.
 func (manager *RuntimeManager) Reload() configtypes.ReloadResult {
 	return manager.transition(false, nil)
 }
 
 func (manager *RuntimeManager) RuntimeState() configtypes.State {
-	return manager.active.Load()
+	box := manager.active.Load()
+	if box == nil || box.state == nil {
+		return nil
+	}
+	return box.state
 }
 
 func ShutdownTimeout() int {
@@ -130,13 +141,12 @@ func ShutdownTimeout() int {
 }
 
 // commitState publishes a configuration selected at the acceptance boundary.
-//
-// Once preparation completes without a rejecting issue, this configuration is
-// authoritative. Activation failures after this point degrade the new runtime;
-// they do not restore the previous configuration. All independent subsystems
-// must still be activated so the final report describes the complete runtime.
-func (manager *RuntimeManager) commitState(state configtypes.State) {
-	manager.active.Store(state)
+func (manager *RuntimeManager) commitState(state managedState) {
+	if state == nil {
+		manager.active.Store(nil)
+		return
+	}
+	manager.active.Store(&committedState{state: state})
 }
 
 // BeginRuntimeMutation reserves the same gate used by reload transitions and
@@ -168,44 +178,31 @@ func (manager *RuntimeManager) transition(initial bool, initializeRuntime func(c
 		active := manager.RuntimeState()
 		return manager.report(active.Context(), configtypes.ReloadResult{
 			Committed: false,
-			Health:    configtypes.ActivationFailed,
+			Status:    configtypes.RuntimeFailed,
 			Issues: []configtypes.ActivationIssue{{
 				Component: "runtime",
-				Severity:  configtypes.IssueRejecting,
+				Fatal:     true,
 				Err:       gperr.New("configuration already loaded"),
 			}},
 		})
 	}
 
+	// Phase 1: Prepare an isolated candidate.
 	candidate := manager.newState()
 	events.SetCtx(candidate.Task(), manager.history)
 	configtypes.SetRuntimeMutationCoordinator(candidate.Task(), manager)
 
-	initErr := candidate.InitFromFile(manager.configPath)
-	issues := candidate.PreparationIssues()
-	_, hasRejectingError := errors.AsType[RejectingError](initErr)
-	preparationRejected := false
-	for _, issue := range issues {
-		if issue.Severity.IsFailure() {
-			preparationRejected = true
-			break
-		}
-	}
-	runtimeCause := context.Cause(candidate.Context())
-	if runtimeCause != nil {
-		preparationRejected = true
-	}
-
-	if preparationRejected || hasRejectingError {
-		stopReason := initErr
-		if runtimeCause != nil {
-			issues = append(issues, configtypes.ActivationIssue{
+	warnings, reject := candidate.prepare(manager.configPath)
+	if reject == nil {
+		if cause := context.Cause(candidate.Context()); cause != nil {
+			reject = &configtypes.ActivationIssue{
 				Component: "runtime",
-				Severity:  configtypes.IssueRejecting,
-				Err:       gperr.Wrap(runtimeCause),
-			})
-			stopReason = runtimeCause
+				Fatal:     true,
+				Err:       gperr.Wrap(cause),
+			}
 		}
+	}
+	if reject != nil {
 		candidate.discardTmpLog()
 		reportCtx := candidate.Context()
 		if active := manager.RuntimeState(); active != nil {
@@ -213,62 +210,35 @@ func (manager *RuntimeManager) transition(initial bool, initializeRuntime func(c
 		}
 		result := manager.report(reportCtx, configtypes.ReloadResult{
 			Committed: false,
-			Health:    configtypes.ActivationFailed,
-			Issues:    issues,
+			Status:    configtypes.RuntimeFailed,
+			Issues:    append(warnings, *reject),
 		})
-		candidate.Stop(stopReason)
+		candidate.Stop(reject.Err)
 		return result
 	}
 
-	if previous := manager.RuntimeState(); previous != nil {
-		previous.Stop(configtypes.ErrConfigChanged)
+	// Phase 2: Commit (point of no return).
+	if previous := manager.active.Load(); previous != nil && previous.state != nil {
+		previous.state.Stop(configtypes.ErrConfigChanged)
 	}
-	candidate.setStatus(configtypes.RuntimeActivating)
+	candidate.commit()
 	manager.commitState(candidate)
 
+	// Phase 3: Activate every independent subsystem, then finalize once.
 	activationTask := candidate.Task().Subtask("activation", false)
 	var report configtypes.ActivationReport
-	report.Providers = candidate.ActivateProviders(activationTask)
+	report.Providers = candidate.activateProviders(activationTask)
 	if initializeRuntime == nil {
-		report.API = candidate.ActivateAPIServers(activationTask)
+		report.API = candidate.activateAPIServers(activationTask)
 	} else if err := initializeRuntime(activationTask.Context()); err != nil {
 		report.API = blockedAPIActivation(err)
 	} else {
-		report.API = candidate.ActivateAPIServers(activationTask)
+		report.API = candidate.activateAPIServers(activationTask)
 	}
 	report.Metrics = manager.metrics.Activate()
 
-	runtimeCause = context.Cause(candidate.Context())
-	if runtimeCause != nil {
-		report = canceledActivationReport(report, runtimeCause)
-		issues = append(issues, configtypes.ActivationIssue{
-			Component: "runtime",
-			Severity:  configtypes.IssueFailed,
-			Err:       gperr.Wrap(runtimeCause),
-		})
-	}
-	persistentIssues := slices.Clone(issues)
-	issues = append(issues, issuesFromActivation(report)...)
-
-	health := activationHealth(issues, report)
-	candidate.setActivation(report, persistentIssues)
-	if err := candidate.FlushTmpLog(); err != nil {
-		issues = append(issues, configtypes.ActivationIssue{
-			Component: "diagnostics",
-			Severity:  configtypes.IssueDegraded,
-			Err:       gperr.Wrap(err),
-		})
-		persistentIssues = append(persistentIssues, issues[len(issues)-1])
-		health = activationHealth(issues, report)
-		candidate.setActivation(report, persistentIssues)
-	}
-
-	return manager.report(candidate.Context(), configtypes.ReloadResult{
-		Committed:        true,
-		Health:           health,
-		Issues:           issues,
-		ActivationReport: report,
-	})
+	result := candidate.finalize(report, warnings)
+	return manager.report(candidate.Context(), result)
 }
 
 func (manager *RuntimeManager) report(ctx context.Context, result configtypes.ReloadResult) configtypes.ReloadResult {
@@ -276,12 +246,12 @@ func (manager *RuntimeManager) report(ctx context.Context, result configtypes.Re
 	logEvent := log.Info()
 	notifLevel := zerolog.InfoLevel
 
-	switch result.Health {
-	case configtypes.ActivationDegraded:
+	switch result.Status {
+	case configtypes.RuntimeDegraded:
 		level = events.LevelWarn
 		logEvent = log.Warn()
 		notifLevel = zerolog.WarnLevel
-	case configtypes.ActivationFailed:
+	case configtypes.RuntimeFailed:
 		level = events.LevelError
 		logEvent = log.Error()
 		notifLevel = zerolog.ErrorLevel
@@ -295,7 +265,7 @@ func (manager *RuntimeManager) report(ctx context.Context, result configtypes.Re
 	message := fmt.Sprintf(
 		"config %s: %s\nproviders: %d ready, %d degraded, %d failed\nroutes: %d active, %d failed\napi: main %s, local %s\nmetrics: %s",
 		commitment,
-		result.Health,
+		result.Status,
 		result.Providers.ReadyProviders,
 		result.Providers.DegradedProviders,
 		result.Providers.FailedProviders,
@@ -321,7 +291,7 @@ func (manager *RuntimeManager) report(ctx context.Context, result configtypes.Re
 	if combinedErr != nil && ctx != nil {
 		notif.FromCtx(ctx).Notify(&notif.LogMessage{
 			Level: notifLevel,
-			Title: fmt.Sprintf("Configuration lifecycle %s", result.Health),
+			Title: fmt.Sprintf("Configuration lifecycle %s", result.Status),
 			Body:  notif.ErrorBody(combinedErr),
 		})
 	}
@@ -383,6 +353,20 @@ func componentStatus(component configtypes.ComponentActivation) string {
 	return "failed"
 }
 
+func evaluateActivation(report configtypes.ActivationReport, staticIssues []configtypes.ActivationIssue, cancelCause error) (configtypes.RuntimeStatus, configtypes.ActivationReport, []configtypes.ActivationIssue) {
+	issues := slices.Clone(staticIssues)
+	if cancelCause != nil {
+		report = canceledActivationReport(report, cancelCause)
+		issues = append(issues, configtypes.ActivationIssue{
+			Component: "runtime",
+			Fatal:     true,
+			Err:       gperr.Wrap(cancelCause),
+		})
+	}
+	issues = append(issues, issuesFromActivation(report)...)
+	return deriveStatus(issues, report), report, issues
+}
+
 func issuesFromActivation(report configtypes.ActivationReport) []configtypes.ActivationIssue {
 	issues := make([]configtypes.ActivationIssue, 0, report.Providers.FailedRoutes+report.Providers.FailedProviders+3)
 	for _, provider := range report.Providers.Providers {
@@ -390,7 +374,6 @@ func issuesFromActivation(report configtypes.ActivationReport) []configtypes.Act
 			issues = append(issues, configtypes.ActivationIssue{
 				Component: "route",
 				Subject:   route.Route,
-				Severity:  configtypes.IssueDegraded,
 				Err:       route.Err,
 			})
 		}
@@ -398,7 +381,6 @@ func issuesFromActivation(report configtypes.ActivationReport) []configtypes.Act
 			issues = append(issues, configtypes.ActivationIssue{
 				Component: "provider",
 				Subject:   provider.Provider,
-				Severity:  configtypes.IssueDegraded,
 				Err:       provider.InfrastructureError,
 			})
 		}
@@ -415,32 +397,26 @@ func issuesFromActivation(report configtypes.ActivationReport) []configtypes.Act
 		if component.activation.Err == nil {
 			continue
 		}
-		severity := configtypes.IssueDegraded
-		if component.activation.Required {
-			severity = configtypes.IssueFailed
-		}
 		issues = append(issues, configtypes.ActivationIssue{
 			Component: component.name,
-			Severity:  severity,
+			Fatal:     component.activation.Required,
 			Err:       component.activation.Err,
 		})
 	}
 	return issues
 }
 
-func activationHealth(issues []configtypes.ActivationIssue, report configtypes.ActivationReport) configtypes.ActivationHealth {
-	failedIssue := false
+func deriveStatus(issues []configtypes.ActivationIssue, report configtypes.ActivationReport) configtypes.RuntimeStatus {
 	for _, issue := range issues {
-		if issue.Severity.IsFailure() {
-			failedIssue = true
-			break
+		if issue.Fatal {
+			return configtypes.RuntimeFailed
 		}
 	}
-	if report.Providers.AllFailed() || failedIssue {
-		return configtypes.ActivationFailed
+	if report.Providers.AllFailed() {
+		return configtypes.RuntimeFailed
 	}
 	if report.Providers.DegradedProviders > 0 || report.Providers.FailedProviders > 0 || len(issues) > 0 {
-		return configtypes.ActivationDegraded
+		return configtypes.RuntimeDegraded
 	}
-	return configtypes.ActivationHealthy
+	return configtypes.RuntimeHealthy
 }

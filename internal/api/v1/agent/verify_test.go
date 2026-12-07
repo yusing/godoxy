@@ -18,7 +18,6 @@ import (
 	configtypes "github.com/yusing/godoxy/internal/config/types"
 	"github.com/yusing/godoxy/internal/routing"
 	gperr "github.com/yusing/goutils/errs"
-	"github.com/yusing/goutils/server"
 	"github.com/yusing/goutils/task"
 )
 
@@ -520,16 +519,10 @@ func newVerifyTestState(t *testing.T) *verifyTestState {
 	return state
 }
 
-func (s *verifyTestState) InitFromFile(string) error      { return nil }
-func (s *verifyTestState) Init([]byte) error              { return nil }
 func (s *verifyTestState) Task() *task.Task               { return s.task }
 func (s *verifyTestState) Context() context.Context       { return s.task.Context() }
 func (s *verifyTestState) Value() *configtypes.Config     { return &s.cfg }
 func (s *verifyTestState) Entrypoint() routing.Entrypoint { return nil }
-func (s *verifyTestState) ShortLinkMatcher() configtypes.ShortLinkMatcher {
-	return nil
-}
-func (s *verifyTestState) AutoCertProvider() server.CertProvider { return nil }
 func (s *verifyTestState) LoadOrStoreProvider(key string, value routing.Provider) (routing.Provider, bool) {
 	if provider, ok := s.providers[key]; ok {
 		return provider, true
@@ -552,18 +545,10 @@ func (s *verifyTestState) IterProviders() iter.Seq2[string, routing.Provider] {
 	}
 }
 func (s *verifyTestState) NumProviders() int { return len(s.providers) }
-func (s *verifyTestState) ActivateProviders(task.Parent) routing.ProviderActivationReport {
-	return routing.ProviderActivationReport{}
-}
-func (s *verifyTestState) FlushTmpLog() error { return nil }
-func (s *verifyTestState) ActivateAPIServers(task.Parent) configtypes.APIActivationReport {
-	return configtypes.APIActivationReport{}
-}
 
 func (s *verifyTestState) RuntimeSnapshot() configtypes.RuntimeSnapshot {
 	return configtypes.RuntimeSnapshot{}
 }
-func (s *verifyTestState) Stop(reason any) { s.task.FinishAndWait(reason) }
 
 var _ configtypes.State = (*verifyTestState)(nil)
 

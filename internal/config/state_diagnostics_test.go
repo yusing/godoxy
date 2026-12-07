@@ -68,7 +68,7 @@ func TestBulkActivationSuppressesDuplicateRouteLogs(t *testing.T) {
 		log.Logger = previousLogger
 	})
 
-	report := state.ActivateProviders(state.Task())
+	report := state.activateProviders(state.Task())
 	require.Equal(t, 1, report.ActiveRoutes)
 	require.NoError(t, context.Cause(bulkRoute.Task().Context()), "successful activation must leave the route running")
 	require.NotContains(t, runtimeLogs.String(), "added Bulk Route (bulk-route)")
@@ -308,7 +308,7 @@ func TestFlushTmpLogReportsPersistentFailureAndEnablesLatePassthrough(t *testing
 	t.Cleanup(func() { state.Task().Finish(nil) })
 	state.tmpLog.Info().Msg("pending diagnostics")
 
-	require.ErrorContains(t, state.FlushTmpLog(), "diagnostic sink unavailable")
+	require.ErrorContains(t, state.flushTmpLog(), "diagnostic sink unavailable")
 	output.err = nil
 	state.tmpLog.Info().Msg("late active diagnostic")
 	require.NotContains(t, output.String(), "pending diagnostics")

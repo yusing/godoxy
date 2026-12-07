@@ -57,7 +57,7 @@ func TestInitWebUIRouteMultipleAliases(t *testing.T) {
 		seenProviderRoutes[r] = alias
 	}
 
-	report := state.ActivateProviders(state.Task())
+	report := state.activateProviders(state.Task())
 	require.Equal(t, 3, report.ActiveRoutes)
 	require.Zero(t, report.FailedProviders)
 
@@ -91,7 +91,7 @@ func TestInitWebUIRouteMultipleLegacyAliases(t *testing.T) {
 
 	require.NoError(t, state.initWebUIRoute())
 
-	report := state.ActivateProviders(state.Task())
+	report := state.activateProviders(state.Task())
 	require.Equal(t, 2, report.ActiveRoutes)
 
 	r1, ok := state.entrypoint.HTTPRoutes().Get("ui-1")

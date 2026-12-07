@@ -42,8 +42,8 @@ func TestRuntimeSnapshotRefreshesRecoveredProvider(t *testing.T) {
 	p := provider.NewDockerProvider("recovering", types.DockerProviderConfig{URL: daemon.URL})
 	state.providers.Store(p.String(), p)
 	require.Error(t, p.LoadRoutes(state.Context()))
-	report := configtypes.ActivationReport{Providers: state.ActivateProviders(state.Task())}
-	state.setActivation(report, nil)
+	report := configtypes.ActivationReport{Providers: state.activateProviders(state.Task())}
+	state.finalize(report, nil)
 	initial := state.RuntimeSnapshot()
 	require.Equal(t, configtypes.RuntimeDegraded, initial.Status)
 	require.Equal(t, 1, initial.Activation.Providers.DegradedProviders)
@@ -53,7 +53,7 @@ func TestRuntimeSnapshotRefreshesRecoveredProvider(t *testing.T) {
 		return state.RuntimeSnapshot().Status == configtypes.RuntimeHealthy
 	}, 8*time.Second, 10*time.Millisecond)
 	recovered := state.RuntimeSnapshot()
-	require.Equal(t, configtypes.ActivationHealthy, recovered.Health)
+	require.Equal(t, configtypes.RuntimeHealthy, recovered.Status)
 	require.Equal(t, 1, recovered.Activation.Providers.ReadyProviders)
 	require.Zero(t, recovered.Activation.Providers.DegradedProviders)
 	require.NoError(t, recovered.Activation.Providers.Providers[0].InfrastructureError)
@@ -65,26 +65,23 @@ func TestRuntimeSnapshotRefreshesRecoveredProvider(t *testing.T) {
 			var issues []configtypes.ActivationIssue
 			report.API = configtypes.APIActivationReport{}
 			report.Metrics = configtypes.ComponentActivation{}
-			expected := configtypes.ActivationDegraded
+			expected := configtypes.RuntimeDegraded
 			switch component {
 			case "api":
 				report.API.Main = configtypes.ComponentActivation{Configured: true, Required: true, Err: gperr.Wrap(remaining)}
-				expected = configtypes.ActivationFailed
+				expected = configtypes.RuntimeFailed
 			case "metrics":
 				report.Metrics = configtypes.ComponentActivation{Configured: true, Err: gperr.Wrap(remaining)}
 			default:
-				issues = []configtypes.ActivationIssue{{Component: component, Severity: configtypes.IssueDegraded, Err: gperr.Wrap(remaining)}}
+				issues = []configtypes.ActivationIssue{{Component: component, Err: gperr.Wrap(remaining)}}
 			}
-			state.setActivation(report, issues)
+			state.finalize(report, issues)
 			snapshot := state.RuntimeSnapshot()
-			require.Equal(t, expected, snapshot.Health)
+			require.Equal(t, expected, snapshot.Status)
 			require.Equal(t, 1, snapshot.Activation.Providers.ReadyProviders)
 		})
 	}
 	state.Task().FinishAndWait(context.Canceled)
-	state.setActivation(canceledActivationReport(report, context.Canceled), []configtypes.ActivationIssue{{
-		Component: "runtime", Severity: configtypes.IssueFailed, Err: gperr.Wrap(context.Canceled),
-	}})
 	canceled := state.RuntimeSnapshot()
 	require.Equal(t, configtypes.RuntimeFailed, canceled.Status)
 	require.Zero(t, canceled.Activation.Providers.ReadyProviders)
