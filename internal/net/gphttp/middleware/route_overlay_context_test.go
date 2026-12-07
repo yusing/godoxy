@@ -87,3 +87,40 @@ func (r fakeMiddlewareHTTPRoute) UseIdleWatcher() bool                         {
 func (r fakeMiddlewareHTTPRoute) UseHealthCheck() bool                         { return false }
 func (r fakeMiddlewareHTTPRoute) UseAccessLog() bool                           { return false }
 func (r fakeMiddlewareHTTPRoute) ServeHTTP(http.ResponseWriter, *http.Request) {}
+
+func TestWithoutConsumedRouteOverlays(t *testing.T) {
+	t.Run("clears consumed markers", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "http://example.com", nil)
+		req = routes.WithRouteContext(req, fakeMiddlewareHTTPRoute{name: "source-route"})
+		req = WithConsumedRouteOverlays(req, map[string]struct{}{
+			"redirecthttp": {},
+		}, map[string]struct{}{
+			"cidrwhitelist": {},
+		})
+		require.True(t, isRouteBypassPromoted(req, "redirectHTTP"))
+		require.True(t, isRouteMiddlewareConsumed(req, "cidrwhitelist"))
+
+		cleared := WithoutConsumedRouteOverlays(req)
+
+		require.NotSame(t, req, cleared)
+		require.False(t, isRouteBypassPromoted(cleared, "redirectHTTP"))
+		require.False(t, isRouteMiddlewareConsumed(cleared, "cidrwhitelist"))
+		require.Equal(t, "source-route", routes.TryGetUpstreamName(cleared))
+	})
+
+	t.Run("is idempotent", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "http://example.com", nil)
+		req = WithConsumedRouteOverlays(req, nil, map[string]struct{}{"cidrwhitelist": {}})
+
+		cleared := WithoutConsumedRouteOverlays(req)
+
+		require.NotSame(t, req, cleared)
+		require.Same(t, cleared, WithoutConsumedRouteOverlays(cleared))
+		require.False(t, isRouteMiddlewareConsumed(cleared, "cidrwhitelist"))
+	})
+
+	t.Run("returns the original request without consumption", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "http://example.com", nil)
+		require.Same(t, req, WithoutConsumedRouteOverlays(req))
+	})
+}

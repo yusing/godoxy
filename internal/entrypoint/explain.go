@@ -235,7 +235,11 @@ func (ep *Entrypoint) Explain(req ExplainRequest) (*ExplainResult, error) {
 			return nil, err
 		}
 		if overlay != nil {
-			mid = overlay.middleware
+			// Consumption-only overlays carry no chain; keep explaining through the
+			// entrypoint's shared chain, mirroring ServeHTTP's dispatch.
+			if overlay.middleware != nil {
+				mid = overlay.middleware
+			}
 			routeOverlay = overlay
 		}
 		var proceed bool

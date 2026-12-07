@@ -13,6 +13,8 @@ import (
 )
 
 type EntrypointRouteOverlay struct {
+	// Middleware is nil when the overlay only records consumption (nothing was
+	// promoted); callers must then keep serving their shared entrypoint chain.
 	Middleware          *Middleware
 	ConsumedBypass      map[string]struct{}
 	ConsumedMiddlewares map[string]struct{}
@@ -42,6 +44,12 @@ var ErrNoEntrypointRouteOverlay = errors.New("no entrypoint route overlay")
 // and the entrypoint middleware keeps its original configuration (e.g. its allow list). The bypass itself
 // stays unapplied. Route middleware entries with additional options still run at route scope.
 //
+// Middleware is nil when nothing was promoted, i.e. the overlay carries consumption metadata only. In that
+// case the effective chain equals the entrypoint chain, and rebuilding it would hand stateful middlewares
+// (e.g. rate_limit) fresh instances per route, splitting their shared state and quota. Callers must keep
+// serving the entrypoint's shared chain for such an overlay and apply only the consumption metadata.
+// Middleware is non-nil exactly when at least one route bypass was merged into the chain.
+//
 // Errors wrap parse/merge failures for bypass values or route qualification.
 func BuildEntrypointRouteOverlay(
 	name string,
@@ -59,7 +67,7 @@ func BuildEntrypointRouteOverlay(
 	promotedAny := false
 
 	for routeMiddlewareName, routeOpts := range routeMiddlewares {
-		promotedBypass, ok, err := buildPromotedRouteBypass(routeName, routeMiddlewareName, routeOpts)
+		promotedBypass, ok, needsResponsePhase, err := buildPromotedRouteBypass(routeName, routeMiddlewareName, routeOpts)
 		if err != nil {
 			return nil, err
 		}
@@ -68,10 +76,21 @@ func BuildEntrypointRouteOverlay(
 			// route instance would run with defaults (e.g. an empty allow list) and
 			// reject clients the entrypoint already allows. When the entrypoint
 			// defines the same middleware, consume the route entry so the entrypoint
-			// instance keeps serving with its original configuration. Entries with
-			// extra options still run at route scope.
-			if isBypassOnlyOptions(routeOpts) && hasEffectiveDefWithUse(effectiveDefs, routeMiddlewareName) {
+			// instance keeps serving with its original configuration. Only entries
+			// whose bypass actually needs the response phase are consumed; empty
+			// bypass entries stay unconsumed and do not suppress other route
+			// middleware entries with the same compiled name.
+			if needsResponsePhase && isBypassOnlyOptions(routeOpts) && hasEffectiveDefWithUse(effectiveDefs, routeMiddlewareName) {
 				consumedMiddlewares = recordConsumedRouteMiddleware(consumedMiddlewares, routeMiddlewareName)
+				log.Warn().
+					Str("route", routeName).
+					Str("middleware", routeMiddlewareName).
+					Msg("bypass-only route entry consumed; response-phase bypass cannot be applied and is ignored")
+			} else if needsResponsePhase {
+				log.Warn().
+					Str("route", routeName).
+					Str("middleware", routeMiddlewareName).
+					Msg("bypass rule needs the response phase; keeping the bypass at route scope")
 			}
 			continue
 		}
@@ -97,6 +116,18 @@ func BuildEntrypointRouteOverlay(
 		return nil, ErrNoEntrypointRouteOverlay
 	}
 
+	if !promotedAny {
+		// Consumption-only overlay: effectiveDefs is an unmodified copy of
+		// entrypointDefs, so nothing must be rebuilt here. Building the chain would
+		// create new middleware instances (e.g. a fresh rate limiter) per route and
+		// split the stateful middlewares' shared state and quota. Carry only the
+		// consumption metadata and let the caller keep serving its shared chain.
+		return &EntrypointRouteOverlay{
+			ConsumedBypass:      consumedBypass,
+			ConsumedMiddlewares: consumedMiddlewares,
+		}, nil
+	}
+
 	for _, warning := range promotedClientIPOrderWarnings(name, entrypointDefs, effectiveDefs) {
 		log.Warn().Str("route", routeName).Msg(warning)
 	}
@@ -112,13 +143,18 @@ func BuildEntrypointRouteOverlay(
 	}, nil
 }
 
-func buildPromotedRouteBypass(routeName, routeMiddlewareName string, routeOpts OptionsRaw) (Bypass, bool, error) {
-	routeBypass, ok, err := parseBypassValue(routeOpts["bypass"])
-	if err != nil {
-		return nil, false, fmt.Errorf("route middleware %q bypass: %w", routeMiddlewareName, err)
+// buildPromotedRouteBypass reports whether the bypass can be promoted. A nil
+// routeBypass with promoted == false and needsResponsePhase == false means the
+// entry has no bypass at all. needsResponsePhase reports that promotion was
+// refused because at least one rule needs the response phase; the caller decides
+// whether to consume a bypass-only entry or keep the bypass at route scope.
+func buildPromotedRouteBypass(routeName, routeMiddlewareName string, routeOpts OptionsRaw) (promotedBypass Bypass, promoted bool, needsResponsePhase bool, err error) {
+	routeBypass, ok, parseErr := parseBypassValue(routeOpts["bypass"])
+	if parseErr != nil {
+		return nil, false, false, fmt.Errorf("route middleware %q bypass: %w", routeMiddlewareName, parseErr)
 	}
 	if !ok || len(routeBypass) == 0 {
-		return nil, false, nil
+		return nil, false, false, nil
 	}
 
 	// Response-phase matchers cannot guard an entrypoint middleware that runs
@@ -129,21 +165,15 @@ func buildPromotedRouteBypass(routeName, routeMiddlewareName string, routeOpts O
 	// instance applies it as written.
 	for _, rule := range routeBypass {
 		if rule.Phase().IsPostRule() {
-			// RuleOn.String() returns the raw rule text, which may embed literal
-			// secrets; keep the rule out of the log.
-			log.Warn().
-				Str("route", routeName).
-				Str("middleware", routeMiddlewareName).
-				Msg("bypass rule needs the response phase; keeping the bypass at route scope")
-			return nil, false, nil
+			return nil, false, true, nil
 		}
 	}
 
-	promotedBypass, err := qualifyBypassWithRoute(routeName, routeBypass)
+	promotedBypass, err = qualifyBypassWithRoute(routeName, routeBypass)
 	if err != nil {
-		return nil, false, fmt.Errorf("route middleware %q bypass promotion: %w", routeMiddlewareName, err)
+		return nil, false, false, fmt.Errorf("route middleware %q bypass promotion: %w", routeMiddlewareName, err)
 	}
-	return promotedBypass, true, nil
+	return promotedBypass, true, false, nil
 }
 
 func mergePromotedBypassIntoEffectiveDefs(effectiveDefs []map[string]any, routeMiddlewareName string, promotedBypass Bypass) (bool, error) {

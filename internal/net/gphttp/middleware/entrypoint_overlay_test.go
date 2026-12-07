@@ -172,9 +172,11 @@ func TestBuildEntrypointRouteOverlaySkipsPostPhaseBypass(t *testing.T) {
 		// entry is bypass-only and the entrypoint defines ModifyResponse, the route
 		// entry is consumed instead: the route-local instance is skipped and the
 		// entrypoint instance keeps its configuration. The bypass stays unapplied.
+		// Nothing changed in the chain, so no chain is built and the caller keeps
+		// its shared entrypoint chain.
 		require.NoError(t, err)
 		require.NotNil(t, overlay)
-		require.NotNil(t, overlay.Middleware)
+		require.Nil(t, overlay.Middleware)
 		require.Contains(t, overlay.ConsumedMiddlewares, "modifyresponse")
 		require.Empty(t, overlay.ConsumedBypass)
 	})
@@ -267,7 +269,9 @@ func TestBuildEntrypointRouteOverlayConsumesBypassOnlyResponsePhase(t *testing.T
 
 	require.NoError(t, err)
 	require.NotNil(t, overlay)
-	require.NotNil(t, overlay.Middleware)
+	// Consumption-only overlay: the entrypoint chain is unchanged, so no chain is
+	// rebuilt (a rebuild would hand stateful middlewares fresh instances).
+	require.Nil(t, overlay.Middleware)
 	require.Contains(t, overlay.ConsumedMiddlewares, "cidrwhitelist")
 	require.Empty(t, overlay.ConsumedBypass)
 }
@@ -288,19 +292,26 @@ func TestEntrypointConsumesBypassOnlyResponsePhaseOverlay(t *testing.T) {
 	_, err = PatchReverseProxy(rp, routeOpts)
 	require.NoError(t, err)
 
+	entrypointDefs := []map[string]any{{
+		"use":   "cidr_whitelist",
+		"allow": []string{"192.168.2.0/24"},
+	}}
 	overlay, err := BuildEntrypointRouteOverlay(
 		"entrypoint",
-		[]map[string]any{{
-			"use":   "cidr_whitelist",
-			"allow": []string{"192.168.2.0/24"},
-		}},
+		entrypointDefs,
 		"test-route",
 		routeOpts,
 	)
 	require.NoError(t, err)
 	require.NotNil(t, overlay)
+	require.Nil(t, overlay.Middleware, "consumption-only overlay must not rebuild the entrypoint chain")
 	require.Contains(t, overlay.ConsumedMiddlewares, "cidrwhitelist")
 	require.Empty(t, overlay.ConsumedBypass)
+
+	// The overlay carries no chain, so serve through the entrypoint's shared
+	// chain and pass the consumption metadata on to the route.
+	chain, err := BuildMiddlewareFromChainRaw("entrypoint", entrypointDefs)
+	require.NoError(t, err)
 
 	for _, tc := range []struct {
 		name, path, ip string
@@ -314,11 +325,26 @@ func TestEntrypointConsumesBypassOnlyResponsePhaseOverlay(t *testing.T) {
 			req.RemoteAddr = net.JoinHostPort(tc.ip, "1234")
 			req = routes.WithRouteContext(req, fakeMiddlewareHTTPRoute{name: "test-route"})
 			rec := httptest.NewRecorder()
-			overlay.Middleware.ServeHTTP(func(w http.ResponseWriter, r *http.Request) {
+			chain.ServeHTTP(func(w http.ResponseWriter, r *http.Request) {
 				r = WithConsumedRouteOverlays(r, overlay.ConsumedBypass, overlay.ConsumedMiddlewares)
 				rp.ServeHTTP(w, r)
 			}, rec, req)
 			require.Equal(t, tc.status, rec.Code)
+		})
+	}
+}
+
+func TestBuildEntrypointRouteOverlayDoesNotConsumeEmptyBypass(t *testing.T) {
+	entrypointDefs := []map[string]any{{"use": "modify_request"}}
+	cases := map[string]map[string]OptionsRaw{
+		"empty_slice": {"modify_request": {"bypass": []string{}}},
+		"nil":         {"modify_request": {"bypass": nil}},
+	}
+	for name, routeMiddlewares := range cases {
+		t.Run(name, func(t *testing.T) {
+			overlay, err := BuildEntrypointRouteOverlay("entrypoint", entrypointDefs, "test-route", routeMiddlewares)
+			require.Nil(t, overlay)
+			require.ErrorIs(t, err, ErrNoEntrypointRouteOverlay)
 		})
 	}
 }

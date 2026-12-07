@@ -61,11 +61,13 @@ type (
 	AuthHandler               func(w http.ResponseWriter, r *http.Request) (proceed bool)
 	RequestMiddleware         func(w http.ResponseWriter, r *http.Request) (proceed bool)
 	RequestMiddlewareResolver func(name string, options map[string]any) (ResolvedRequestMiddleware, error)
+	RouteOverlayCleaner       func(r *http.Request) *http.Request
 )
 
 var (
 	authHandler               AuthHandler
 	requestMiddlewareResolver RequestMiddlewareResolver
+	routeOverlayCleaner       RouteOverlayCleaner
 )
 
 func InitAuthHandler(handler AuthHandler) {
@@ -79,6 +81,13 @@ func GetAuthHandler() AuthHandler {
 // InitRequestMiddlewareResolver connects rule actions to request middleware without creating a package import cycle.
 func InitRequestMiddlewareResolver(resolver RequestMiddlewareResolver) {
 	requestMiddlewareResolver = resolver
+}
+
+// InitRouteOverlayCleaner connects the route handoff to the middleware package without
+// creating a package import cycle. The cleaner drops the source route's consumed
+// overlay markers so the target route evaluates its own middlewares.
+func InitRouteOverlayCleaner(cleaner RouteOverlayCleaner) {
+	routeOverlayCleaner = cleaner
 }
 
 func init() {
@@ -428,6 +437,11 @@ var commands = map[string]struct {
 					}
 				}
 				if ok {
+					if routeOverlayCleaner != nil {
+						// The source route's consumed overlay markers must not leak into the
+						// target route, otherwise its middlewares are silently skipped.
+						req = routeOverlayCleaner(req)
+					}
 					h.ServeHTTP(w, req)
 				} else {
 					http.Error(w, fmt.Sprintf("Route %q not found", route), http.StatusNotFound)
