@@ -49,4 +49,4 @@ jobs:
         run: bunx tsc --noEmit --strict --skipLibCheck --target ES2022 --moduleResolution bundler --module preserve --ignoreConfig src/types/godoxy/config/autocert.type-test.ts
       - name: Test schema-backed certificate settings
         working-directory: webui
-        run: bun test src/components/config_editor/general_config/AutocertConfigContent.test.tsx
+        run: bun test src/lib/components/config/autocert-config.test.ts
