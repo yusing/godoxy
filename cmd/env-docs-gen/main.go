@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -92,12 +93,34 @@ func render() (example, wiki []byte) {
 	return []byte(e.String()), []byte(strings.TrimRight(w.String(), "\n") + "\n")
 }
 
+func hasWikiDir(root string) (bool, error) {
+	info, err := os.Stat(filepath.Join(root, "webui/wiki"))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return info.IsDir(), nil
+}
+
 func generate(root string, check bool) error {
 	example, wiki := render()
-	for _, file := range []struct {
+	hasWiki, err := hasWikiDir(root)
+	if err != nil {
+		return err
+	}
+	targets := []struct {
 		path string
 		data []byte
-	}{{".env.example", example}, {wikiPath, wiki}} {
+	}{{".env.example", example}}
+	if hasWiki {
+		targets = append(targets, struct {
+			path string
+			data []byte
+		}{wikiPath, wiki})
+	}
+	for _, file := range targets {
 		path := filepath.Join(root, file.path)
 		if check {
 			current, err := os.ReadFile(path)

@@ -23,25 +23,19 @@ Anchors before broad repo search:
 
 Root, `agent/`, `goutils/` = separate Go modules; run scoped tests from owning module dir.
 
-### Wiki
-
-- MDX:
-  - **godoxy/** user/guide: `webui/wiki/content/docs/`
-  - **impl/** package readme (mirrors package `README.md`, synced with `shadowtree update-wiki`).
-- Fumadocs `defineDocs` + collections: `webui/source.config.ts`; main Vite app content path.
-- In-app docs: `/docs`; `webui/src/lib/wiki/`, `webui/src/components/wiki/`.
-- Standalone wiki: `webui/wiki/` — docs-only layout, OG/search.
-
 ### Web frontend (`webui/`)
 
-- Bun, Vite, TanStack Router/Start — `webui/src/router.tsx`, `webui/src/routes/`, generated `routeTree.gen.ts`.
-- API: generated `webui/src/lib/api.ts`; CSRF/session in `webui/src/lib/`.
-- `webui/src/types/godoxy/` mirrors backend config/providers — bump on RPC/schema change. `*/schema.json` generated, no edit.
-- Config editor: `webui/src/components/config_editor/`, `sections.ts`; CodeMirror/yaml/rules `webui/src/lib/codemirror/`.
+- SvelteKit 5 + Bun + Vite + Tailwind v4 + Storybook 11 (`webui/next` branch; `webui/wiki/` removed).
+- Routes & shell: `webui/src/routes/`, `webui/src/lib/components/shell/`, `webui/src/lib/ui/`.
+- Feature workspaces: `webui/src/lib/components/{home,routes,servers,config,playground,auth,common,form}/`.
+- API & state: generated `webui/src/lib/api.ts`, `webui/src/lib/api-client.ts`, `webui/src/lib/ws-manager.svelte.ts`, `webui/src/lib/config-session.svelte.ts`.
+- Config schemas & types: `webui/src/types/godoxy/` mirrors backend config/providers (`*.schema.json` generated, no manual edit).
+- Localization: `webui/src/i18n/locales/{en,zh-CN,zh-TW}.json` (`bun run i18n:extract` / `i18n:guard`).
+- CodeMirror rules/YAML & Shiki highlighting: `webui/src/lib/codemirror/`.
 
 ## Documentation
 
-Significant change → refresh package `README.md`, wiki, webui types. Skip for ephemeral tasks (debug, repro).
+Significant change -> refresh package `README.md` and `webui` types/schemas. Skip for ephemeral tasks (debug, repro).
 
 ## Go Patterns
 
