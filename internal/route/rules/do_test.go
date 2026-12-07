@@ -581,20 +581,38 @@ func TestDenyingCommandsRecordAccessLogReason(t *testing.T) {
 	}
 }
 
+// routeOverlayHandoffMarker keys the context value the fake cleaner adds, so the
+// target route can prove it was served the request the cleaner returned.
+type routeOverlayHandoffMarker struct{}
+
+const routeOverlayHandoffHeader = "X-Route-Overlay-Cleaned"
+
 func TestRouteCommandClearsConsumedRouteOverlaysBeforeHandoff(t *testing.T) {
 	previous := routeOverlayCleaner
 	t.Cleanup(func() {
 		InitRouteOverlayCleaner(previous)
 	})
 
-	var order []string
+	var (
+		order []string
+		input *http.Request
+		seen  *http.Request
+	)
 	InitRouteOverlayCleaner(func(r *http.Request) *http.Request {
 		order = append(order, "clean")
-		return r
+		input = r
+		// Return a different request carrying an identifiable marker. A cleaner that
+		// hands back the original (or marks it in place) leaves the target route
+		// without a marker, so the handoff itself is what the assertions below check.
+		cleaned := r.Clone(r.Context())
+		cleaned = cleaned.WithContext(context.WithValue(cleaned.Context(), routeOverlayHandoffMarker{}, "cleaned"))
+		cleaned.Header.Set(routeOverlayHandoffHeader, "1")
+		return cleaned
 	})
 
-	target := &routeTestHTTPRoute{onServe: func(*http.Request) {
+	target := &routeTestHTTPRoute{onServe: func(r *http.Request) {
 		order = append(order, "serve")
+		seen = r
 	}}
 	ep := &routeTestEntrypoint{pool: routeTestHTTPPool{"target": target}}
 
@@ -611,6 +629,13 @@ func TestRouteCommandClearsConsumedRouteOverlaysBeforeHandoff(t *testing.T) {
 
 	require.Equal(t, []string{"clean", "serve"}, order)
 	require.Equal(t, http.StatusOK, rec.Code)
+
+	require.NotNil(t, seen, "the target route must be served")
+	require.NotSame(t, input, seen, "the handoff must serve the request returned by the cleaner")
+	require.Equal(t, "cleaned", seen.Context().Value(routeOverlayHandoffMarker{}))
+	require.Equal(t, "1", seen.Header.Get(routeOverlayHandoffHeader))
+	require.Nil(t, input.Context().Value(routeOverlayHandoffMarker{}), "the cleaner must not mark the original request")
+	require.Empty(t, input.Header.Get(routeOverlayHandoffHeader), "the cleaner must not mark the original request in place")
 }
 
 type routeTestEntrypoint struct {

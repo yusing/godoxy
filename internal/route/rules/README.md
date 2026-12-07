@@ -255,6 +255,30 @@ action blocks. Authentication must run before the upstream is contacted.
 variables. Response mutations run in post phase. `error 204` and `error 304`
 terminate without writing a body, regardless of the message template.
 
+#### Redirect targets
+
+`redirect <url>` accepts a static URL or a request-phase template.
+
+- A static target is checked while parsing: it must parse as a URL, and a target
+  without a scheme must be a path rooted at `/`.
+- A template target may use request-phase variables in its path and query, but
+  never in the host.
+- An absolute template must keep a literal host, written as `http(s)://host/...`
+  in the rule: do not splice a variable into the host. An absolute target whose
+  host starts with a variable is rejected while parsing, because request data would
+  choose the destination host.
+- The expanded target is checked again at request time against the same shape: an
+  absolute http(s) URL whose host equals the literal host prefix of the template,
+  or a root-relative path. Targets starting with `//`, targets with a non-HTTP
+  scheme, targets with no host, userinfo, backslashes, and control characters are
+  rejected.
+- A rejected target fails the rule: the request is answered with `500` and no
+  `Location` header. The error names the violated shape only, never the expanded
+  target, because it may carry request data such as header values.
+- A literal `$` in a target that would otherwise start a variable is written
+  `%24` (`/store/%24price`): substitution leaves it untouched, and the redirect
+  URL decodes it back to `$`.
+
 ## Configuration Surface
 
 ### Rule Configuration (Block Syntax)
@@ -498,7 +522,8 @@ header Upgrade websocket
 # Static variables
 $req_method      # Request method
 $req_host        # Request host
-$req_path        # Request path
+$req_path        # Request path, percent-decoded
+$req_uri         # Request path plus query, keeps escaping
 $status_code     # Response status
 $remote_host     # Client IP
 
@@ -531,7 +556,11 @@ $url_request_uri($resp_header(Location)) # Path and query from a response header
 ${ENV_VAR}
 ```
 
-URL component variables accept a URL or path. The argument is expanded first, so they compose with response variables; empty or unparsable input resolves to an empty string. `$url_path` keeps percent-encoding, `$url_request_uri` drops the fragment, and `$url_host` includes the port. `redirect` targets use the same request-phase variables and reject response variables while the rule is parsed; write `$$` for a literal `$`.
+URL component variables accept a URL or path. The argument is expanded first, so they compose with response variables; empty or unparsable input resolves to an empty string. `$url_path` keeps percent-encoding and yields `/` for a URL that has an authority or an opaque part but no path; `$url_request_uri` returns the escaped path and query for hierarchical URLs (`/` when such a URL has no path), the opaque part otherwise (`mailto:a@example.com` stays `mailto:a@example.com`), and drops the fragment; `$url_host` includes the port.
+
+`$req_path` is the percent-decoded path (`URL.Path`), so an encoded separator no longer stands apart from a literal one. `$req_uri` is the escaped path plus the query string without the fragment (`URL.RequestURI`), so a rewritten request path keeps its original escaping.
+
+`redirect` targets use the same request-phase variables and reject response variables while the rule is parsed; see [Redirect targets](#redirect-targets) for the target rules.
 
 ## Dependency and Integration Map
 

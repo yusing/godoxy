@@ -347,7 +347,7 @@ var commands = map[string]struct {
 				"Request variables are expanded at request time, e.g.:",
 				helpExample(CommandRedirect, "/v2$req_uri"),
 				"$req_uri keeps percent-encoding and the query string, while $req_path is the decoded path.",
-				"A literal '$' in the target is parsed as '$$' first, so write it as '%24', e.g.:",
+				"Write a literal '$' as '%24', e.g.:",
 				helpExample(CommandRedirect, "/store/%24price"),
 			),
 			args: helpArgs(
@@ -371,6 +371,11 @@ var commands = map[string]struct {
 			if tmplPhase.IsPostRule() {
 				return phase, nil, ErrInvalidArguments.Withf("redirect runs in the request phase, response variables are not supported")
 			}
+			// An absolute target must keep a literal host: a variable in the host
+			// position would let request data choose the destination host.
+			if authority, ok := absoluteTemplateAuthority(args[0]); ok && authority == "" {
+				return phase, nil, ErrInvalidArguments.Withf("redirect target must not contain variables in the host")
+			}
 			return phase, tmpl, nil
 		},
 		build: func(args any) HandlerFunc {
@@ -391,8 +396,10 @@ var commands = map[string]struct {
 				if target == "" {
 					return errors.New("redirect target expanded to an empty string")
 				}
-				if err := validateDynamicRedirectTarget(target); err != nil {
-					return fmt.Errorf("redirect target %q: %w", target, err)
+				// The expanded target can carry request data such as header values,
+				// so the error describes the shape violation, never the target itself.
+				if err := validateDynamicRedirectTarget(tmpl.string, target); err != nil {
+					return fmt.Errorf("redirect target: %w", err)
 				}
 				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 				return errTerminateRule
@@ -781,31 +788,78 @@ type (
 	onNotifyArgs = Tuple4[zerolog.Level, string, templateString, templateString]
 )
 
+// absoluteTemplateAuthority reports whether tmpl is written in absolute form,
+// i.e. "://" appears before the first '/', '?' or '#', and returns the literal
+// part of its authority segment. The literal part ends at the first variable:
+// a variable in the host position extends the host, so the expanded host must
+// still equal that literal part exactly.
+func absoluteTemplateAuthority(tmpl string) (literalAuthority string, ok bool) {
+	sep := strings.Index(tmpl, "://")
+	if sep <= 0 {
+		return "", false
+	}
+	for i := 0; i < sep; i++ {
+		switch tmpl[i] {
+		case '/', '?', '#':
+			return "", false
+		}
+	}
+	authority := tmpl[sep+3:]
+	if end := strings.IndexAny(authority, "/?#"); end != -1 {
+		authority = authority[:end]
+	}
+	if end := strings.IndexByte(authority, '$'); end != -1 {
+		authority = authority[:end]
+	}
+	return authority, true
+}
+
 // validateDynamicRedirectTarget keeps template-expanded redirect targets within
-// the same shape a static target would have: an absolute HTTP(S) URL, or a
-// root-relative path. Protocol-relative and non-HTTP schemes are rejected so a
-// template can not turn request data into an open redirect.
+// the shape the template promised: an absolute HTTP(S) URL whose host is written
+// literally in the template, or a root-relative path. Protocol-relative targets,
+// non-HTTP schemes and userinfo are rejected, so a template can not turn request
+// data into an open redirect.
 //
 // Backslashes and control characters are rejected as well: browsers normalize
 // "/\host" to "//host", and control characters may be stripped or reinterpreted
 // before the target is parsed.
-func validateDynamicRedirectTarget(target string) error {
+//
+// Errors describe the violated shape only: the expanded target may carry request
+// data such as header values and must not reach the logs.
+func validateDynamicRedirectTarget(tmpl, target string) error {
+	// "//host" is a network-path reference and "///host" is one as well once a
+	// browser normalizes it, even though it parses as a rooted path here, so
+	// reject the raw prefix before parsing instead of trusting the parsed shape.
+	if strings.HasPrefix(target, "//") {
+		return ErrInvalidArguments.Withf("target must not start with '//'")
+	}
 	if strings.ContainsRune(target, '\\') {
 		return ErrInvalidArguments.Withf("target must not contain a backslash")
 	}
 	if i := strings.IndexFunc(target, isRedirectControlChar); i != -1 {
-		return ErrInvalidArguments.Withf("target must not contain control character 0x%02x at position %d", target[i], i)
+		return ErrInvalidArguments.Withf("target must not contain a control character at position %d", i)
 	}
 	u, err := nettypes.ParseURL(target)
 	if err != nil {
-		return ErrInvalidArguments.With(err)
+		// The parse error echoes the target, so report the shape violation only.
+		return ErrInvalidArguments.Withf("target is not a valid URL")
 	}
 	if u.Scheme != "" {
 		if u.Scheme != "http" && u.Scheme != "https" {
-			return ErrInvalidArguments.Withf("unsupported scheme %q", u.Scheme)
+			return ErrInvalidArguments.Withf("target scheme must be http or https")
 		}
 		if u.Host == "" {
 			return ErrInvalidArguments.Withf("http(s) target must include a host")
+		}
+		if u.User != nil {
+			return ErrInvalidArguments.Withf("target must not contain userinfo")
+		}
+		tmplAuthority, tmplAbsolute := absoluteTemplateAuthority(tmpl)
+		if !tmplAbsolute {
+			return ErrInvalidArguments.Withf("absolute target requires an absolute template")
+		}
+		if !strings.EqualFold(u.Host, tmplAuthority) {
+			return ErrInvalidArguments.Withf("target host must equal the template host")
 		}
 		return nil
 	}
@@ -815,11 +869,8 @@ func validateDynamicRedirectTarget(target string) error {
 	if !strings.HasPrefix(u.Path, "/") {
 		return ErrInvalidArguments.Withf("relative target must start with '/'")
 	}
-	// Normalize before the final shape check so dot segments and repeated
-	// slashes can not produce a network-path reference.
-	cleaned := path.Clean(u.Path)
-	if !strings.HasPrefix(cleaned, "/") || strings.HasPrefix(cleaned, "//") {
-		return ErrInvalidArguments.Withf("target path %q must be rooted at a single '/'", cleaned)
+	if strings.HasPrefix(u.Path, "//") {
+		return ErrInvalidArguments.Withf("target path must be rooted at a single '/'")
 	}
 	return nil
 }

@@ -106,6 +106,35 @@ func TestExplainRouteBypassOverlay(t *testing.T) {
 	require.Equal(t, ExplainDenied, res.Decision)
 }
 
+func TestExplainPromotedRouteOverlaySkipsRouteEntry(t *testing.T) {
+	ep, srv := newExplainEntrypoint(t, []map[string]any{
+		{"use": "cidr_whitelist", "allow": []string{"198.51.100.0/24"}},
+	})
+	routeMiddlewares := map[string]types.LabelMap{
+		// A bypass-only entry is promoted as a whole, response-phase rules included,
+		// so its route-local instance is consumed.
+		"cidr_whitelist": {"bypass": "- status 3xx\n"},
+	}
+	route := newFakeHTTPRoute(t, "app", "")
+	route.routeMiddlewares = routeMiddlewares
+	mid, err := middleware.BuildMiddlewareFromMap("app", routeMiddlewares)
+	require.NoError(t, err)
+	srv.AddRoute(&compiledRoute{fakeHTTPRoute: route, mid: mid})
+
+	res, err := ep.Explain(ExplainRequest{IP: "198.51.100.10", Host: "app.example.com", Scheme: "http"})
+	require.NoError(t, err)
+
+	// The overlay carries the promoted bypass, so the entrypoint section comes from
+	// the rebuilt chain and still passes the allowed client.
+	require.Len(t, res.Entrypoint, 1)
+	require.Equal(t, middleware.ExplainPassed, res.Entrypoint[0].Result)
+
+	require.Len(t, res.RouteMiddlewares, 1)
+	require.Equal(t, middleware.ExplainSkipped, res.RouteMiddlewares[0].Result)
+	require.Equal(t, "bypass rules promoted into the entrypoint chain", res.RouteMiddlewares[0].Detail)
+	require.Equal(t, ExplainAllowed, res.Decision)
+}
+
 func TestExplainNotFoundAndACL(t *testing.T) {
 	ep, srv := newExplainEntrypoint(t, nil)
 	srv.AddRoute(newFakeHTTPRoute(t, "app", ""))

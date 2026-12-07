@@ -22,7 +22,7 @@ const (
 	ExplainResponded ExplainResult = "responded"
 	// ExplainBypassed: a bypass rule matched, the middleware did not run.
 	ExplainBypassed ExplainResult = "bypassed"
-	// ExplainSkipped: the middleware does not apply (e.g. its route entry was
+	// ExplainSkipped: the middleware does not apply (its route entry was
 	// promoted into the entrypoint chain).
 	ExplainSkipped ExplainResult = "skipped"
 	// ExplainNotEvaluated: the middleware has side effects or needs a live

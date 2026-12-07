@@ -17,7 +17,6 @@ import (
 	"github.com/yusing/godoxy/internal/net/gphttp/middleware"
 	"github.com/yusing/godoxy/internal/route/routes"
 	"github.com/yusing/godoxy/internal/routing"
-	strutils "github.com/yusing/goutils/strings"
 	"golang.org/x/net/http/httpguts"
 )
 
@@ -235,8 +234,8 @@ func (ep *Entrypoint) Explain(req ExplainRequest) (*ExplainResult, error) {
 			return nil, err
 		}
 		if overlay != nil {
-			// Consumption-only overlays carry no chain; keep explaining through the
-			// entrypoint's shared chain, mirroring ServeHTTP's dispatch.
+			// A returned overlay carries the chain rebuilt with the promoted route
+			// bypass; fall back to the entrypoint's own chain when it does not.
 			if overlay.middleware != nil {
 				mid = overlay.middleware
 			}
@@ -274,7 +273,7 @@ func (ep *Entrypoint) Explain(req ExplainRequest) (*ExplainResult, error) {
 	} else {
 		for name := range route.RouteMiddlewares() {
 			if routeOverlay != nil {
-				if _, consumed := routeOverlay.consumedMiddlewares[strutils.ToLowerNoSnake(name)]; consumed {
+				if _, consumed := routeOverlay.consumedMiddlewares[middleware.CanonicalMiddlewareKey(name)]; consumed {
 					continue
 				}
 			}

@@ -49,8 +49,9 @@ type httpServer struct {
 }
 
 type routeEntrypointOverlay struct {
-	// middleware is nil for consumption-only overlays: the route keeps using the
-	// entrypoint's shared chain.
+	// middleware is the entrypoint chain rebuilt with the promoted route bypass
+	// rules. A returned overlay always carries it, so the route runs its own
+	// middleware instances; a route without an overlay keeps the shared chain.
 	middleware          *middleware.Middleware
 	consumedBypass      map[string]struct{}
 	consumedMiddlewares map[string]struct{}
@@ -229,10 +230,10 @@ func (srv *httpServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if overlay != nil {
-				// A consumption-only overlay carries no chain: keep serving the
-				// entrypoint's shared chain so stateful middlewares (e.g. rate_limit)
-				// keep their instances and shared quota across routes. Only a real
-				// promotion (config change) replaces the chain.
+				// A returned overlay always carries the chain rebuilt for this route, so
+				// its stateful middlewares (e.g. rate_limit) get instances of their own
+				// instead of the entrypoint's shared ones. Routes without an overlay keep
+				// serving the shared chain and its state.
 				if overlay.middleware != nil {
 					entrypointMiddleware = overlay.middleware
 				}
@@ -278,8 +279,9 @@ func (srv *httpServer) getRouteEntrypointOverlay(route routing.HTTPRoute) (*rout
 	if buildErr != nil {
 		return nil, buildErr
 	}
-	// An overlay without a chain is still meaningful: it only records consumed
-	// route entries, and the caller keeps the shared chain.
+	// Without promotion there is nothing route-specific to apply: returning nil keeps
+	// the caller on the entrypoint's shared chain. Any returned overlay carries the
+	// rebuilt chain plus the consumed-route-entry markers.
 	if overlay.middleware == nil && len(overlay.consumedBypass) == 0 && len(overlay.consumedMiddlewares) == 0 {
 		return nil, errNoRouteEntrypointOverlay
 	}

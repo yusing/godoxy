@@ -45,6 +45,104 @@ path /old {
 	assert.Equal(t, "https://entry.example/old", w.Header().Get("Location"))
 }
 
+func TestRedirectVar_StaticTargetWithDollarDigit(t *testing.T) {
+	// A '$' followed by a digit is literal text rather than a variable reference,
+	// so these targets load as static URLs and are redirected verbatim.
+	tests := []struct {
+		name         string
+		rule         string
+		path         string
+		wantLocation string
+	}{
+		{"version_suffix", "redirect /v1$2", "/short", "/v1$2"},
+		{"price_suffix", "redirect /pricing$99", "/price", "/pricing$99"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var rules Rules
+			require.NoError(t, rules.Parse("path "+tc.path+" {\n  "+tc.rule+"\n}"))
+
+			handler := rules.BuildHandler(mockUpstream(http.StatusOK, "should not be called"))
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusTemporaryRedirect, w.Code)
+			assert.Equal(t, tc.wantLocation, w.Header().Get("Location"))
+		})
+	}
+}
+
+func TestRedirectVar_AbsoluteTemplateKeepsLiteralHost(t *testing.T) {
+	// An absolute template must keep a literal host: the expanded target may only
+	// append to it, so userinfo, a different host or a different port are rejected.
+	tests := []struct {
+		name         string
+		suffix       string
+		wantStatus   int
+		wantLocation string
+	}{
+		{"path_suffix", "/ok", http.StatusTemporaryRedirect, "https://entry.example/ok"},
+		{"userinfo", "@evil.example/x", http.StatusInternalServerError, ""},
+		{"host_suffix", ".evil.example/x", http.StatusInternalServerError, ""},
+		{"port_suffix", ":8443/ok", http.StatusInternalServerError, ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var rules Rules
+			require.NoError(t, rules.Parse(`
+path /go {
+  redirect https://entry.example$header(X-Suffix)
+}`))
+
+			handler := rules.BuildHandler(mockUpstream(http.StatusOK, "should not be called"))
+			req := httptest.NewRequest(http.MethodGet, "/go", nil)
+			req.Header.Set("X-Suffix", tc.suffix)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+
+			assert.Equal(t, tc.wantStatus, w.Code)
+			assert.Equal(t, tc.wantLocation, w.Header().Get("Location"))
+		})
+	}
+}
+
+func TestRedirectVar_RejectsDynamicHostTemplate(t *testing.T) {
+	// A variable in the host position is rejected while loading, before any
+	// request can supply the value.
+	var rules Rules
+	err := rules.Parse(`
+path /go {
+  redirect https://$req_host/x
+}`)
+	require.ErrorContains(t, err, "must not contain variables in the host")
+}
+
+func TestRedirectVar_RequiresCallParenthesisAfterVarName(t *testing.T) {
+	// "/(a)" after the variable name is literal text, not a call argument, so the
+	// target is not rewritten into a call result; the rule is rejected instead.
+	var rules Rules
+	err := rules.Parse(`
+path /p {
+  redirect /p$url_path/(a)
+}`)
+	require.ErrorContains(t, err, "must be followed by '('")
+}
+
+func TestRedirectVar_QueryVarShapeIsAVariable(t *testing.T) {
+	// A '$' followed by a letter is still a variable reference inside a query
+	// string, so an undefined name is a load-time error; only '$' + digit is
+	// literal. This is why "https://x/?$filter=a" cannot load as a static target.
+	var rules Rules
+	err := rules.Parse(`
+path /q {
+  redirect https://x/?$filter=a
+}`)
+	require.ErrorContains(t, err, "unexpected variable")
+}
+
 func TestRedirectVar_StaticTargetUnchanged(t *testing.T) {
 	var rules Rules
 	require.NoError(t, rules.Parse(`
@@ -86,8 +184,11 @@ func TestRedirectVar_RejectsUnsafeExpandedTarget(t *testing.T) {
 		{"control_character_del", "/ok\x7fevil", http.StatusInternalServerError, ""},
 		{"https_without_host", "https:", http.StatusInternalServerError, ""},
 		{"http_without_host", "http:/path", http.StatusInternalServerError, ""},
-		{"absolute_https", "https://entry.example/ok", http.StatusTemporaryRedirect, "https://entry.example/ok"},
+		{"triple_slash", "///evil.example/x", http.StatusInternalServerError, ""},
 		{"root_relative", "/ok", http.StatusTemporaryRedirect, "/ok"},
+		// The template "$header(X-Target)" is not absolute, so an absolute
+		// expansion could point at any host and must be rejected.
+		{"absolute_https_from_relative_template", "https://entry.example/ok", http.StatusInternalServerError, ""},
 	}
 
 	for _, tc := range tests {

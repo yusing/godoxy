@@ -28,7 +28,11 @@ type (
 	}
 )
 
-var reVar = regexp.MustCompile(`\$[\w_]+`)
+// reVar matches a variable reference: a '$' followed by a name that starts with
+// a letter or underscore. A digit right after '$' is literal text, so a target
+// such as "/v1$2" or "/pricing$99" stays a static URL instead of failing to load
+// as a template.
+var reVar = regexp.MustCompile(`\$[A-Za-z_][\w_]*`)
 
 var validVarNameCharset = func() (ret [256]bool) {
 	for c := byte('a'); c <= 'z'; c++ {
@@ -195,12 +199,16 @@ func ExpandVars(w *httputils.ResponseModifier, req *http.Request, src string, ds
 }
 
 func extractArgs(src string, i int, funcName string) (args []string, nextIdx int, err error) {
-	// Find opening parenthesis
-	parenIdx := strings.IndexByte(src[i:], '(')
-	if parenIdx == -1 {
-		return nil, 0, ErrUnterminatedParenthesis.Withf("func %q at position %d", funcName, i)
+	// The parenthesis must directly follow the variable name. Searching further
+	// ahead would let literal text after the name (e.g. "/p$url_path/(a)") be taken
+	// as a call, silently rewriting the surrounding literal.
+	parenIdx := i
+	for parenIdx < len(src) && validVarNameCharset[src[parenIdx]] {
+		parenIdx++
 	}
-	parenIdx += i
+	if parenIdx >= len(src) || src[parenIdx] != '(' {
+		return nil, 0, ErrUnterminatedParenthesis.Withf("func %q at position %d must be followed by '('", funcName, i)
+	}
 
 	var (
 		quote byte // current quote character (0 if not in quotes)

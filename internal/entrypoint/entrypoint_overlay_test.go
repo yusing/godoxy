@@ -69,58 +69,73 @@ func TestServeHTTPHidesEntrypointOverlayCompilationErrors(t *testing.T) {
 	require.Equal(t, "internal server error\n", rec.Body.String())
 }
 
-// TestServeHTTPConsumptionOnlyOverlayKeepsSharedChain pins the difference between
-// consuming a bypass-only route entry and promoting a route bypass: consumption only
-// carries metadata, so the entrypoint's shared chain must keep serving. A rebuilt
-// chain would hand stateful middlewares (e.g. rate_limit) fresh instances per route
-// and split their shared quota.
-func TestServeHTTPConsumptionOnlyOverlayKeepsSharedChain(t *testing.T) {
+// TestServeHTTPPromotedBypassRebuildsEntrypointChain pins how the overlay splits
+// routes: a route that promotes a bypass gets its own rebuilt entrypoint chain, while
+// a route without a route bypass keeps serving the entrypoint's shared chain, where
+// stateful middlewares (e.g. rate_limit) keep their instance and shared quota.
+func TestServeHTTPPromotedBypassRebuildsEntrypointChain(t *testing.T) {
 	ep := NewTestEntrypoint(t, &Config{})
 	srv := newTestHTTPServer(t, ep)
 
-	overlayRoutes := make([]*fakeHTTPRoute, 0, 2)
-	for _, alias := range []string{"overlay-a", "overlay-b"} {
+	noContent := func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	for _, alias := range []string{"plain-a", "plain-b"} {
 		route := newFakeHTTPRoute(t, alias, "")
-		// A response-phase bypass cannot be promoted into the entrypoint chain, so
-		// the bypass-only route entry is consumed by the overlay instead.
-		route.routeMiddlewares = map[string]types.LabelMap{
-			"rate_limit": {
-				"bypass": "- status 3xx\n",
-			},
-		}
-		route.handler = func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusNoContent)
-		}
+		route.handler = noContent
 		srv.AddRoute(route)
-		overlayRoutes = append(overlayRoutes, route)
 	}
 
-	require.NoError(t, ep.SetMiddlewares([]map[string]any{{
-		"use":     "rate_limit",
-		"average": 1,
-		"burst":   1,
-		"period":  "1m",
-	}}))
+	promoting := newFakeHTTPRoute(t, "promoting", "")
+	// A bypass-only entry is promoted as a whole, response-phase rules included, so
+	// its route-local instance is consumed. It must name a middleware the entrypoint
+	// chain also defines; a bypass-only rate_limit cannot be compiled at route scope
+	// (its min=1 validation fails).
+	promoting.routeMiddlewares = map[string]types.LabelMap{
+		"cidr_whitelist": {
+			"bypass": "- status 3xx\n",
+		},
+	}
+	promoting.handler = noContent
+	srv.AddRoute(promoting)
+
+	require.NoError(t, ep.SetMiddlewares([]map[string]any{
+		{
+			"use":     "rate_limit",
+			"average": 1,
+			"burst":   1,
+			"period":  "1m",
+		},
+		{
+			// Empty allow lists deny everyone, so the test client must be allowed.
+			"use":   "cidr_whitelist",
+			"allow": []string{"192.0.2.0/24"},
+		},
+	}))
 	require.NotNil(t, ep.middleware, "sanity: the entrypoint must have a shared chain")
 
-	for _, route := range overlayRoutes {
-		overlay, err := srv.getRouteEntrypointOverlay(route)
-		require.NoError(t, err)
-		require.NotNil(t, overlay)
-		// The overlay must not carry a chain: ServeHTTP can only fall back to the
-		// shared entrypoint chain, which is the pointer the shared quota lives in.
-		require.Nil(t, overlay.middleware, "consumption-only overlay must not rebuild the chain")
-		require.Contains(t, overlay.consumedMiddlewares, "ratelimit")
-		require.Empty(t, overlay.consumedBypass)
-	}
+	overlay, err := srv.getRouteEntrypointOverlay(promoting)
+	require.NoError(t, err)
+	require.NotNil(t, overlay)
+	// Promotion changes the chain, so it is rebuilt from the effective definitions.
+	require.NotNil(t, overlay.middleware, "a promoted bypass must be part of the chain")
+	require.Contains(t, overlay.consumedBypass, "cidrwhitelist")
+	require.Contains(t, overlay.consumedMiddlewares, "cidrwhitelist")
 
+	// Two plain routes share the entrypoint chain: the first request consumes the
+	// rate limit token, the second one is rejected. A per-route chain would answer
+	// 204 here.
 	first := httptest.NewRecorder()
-	srv.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "http://overlay-a/", nil))
+	srv.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "http://plain-a/", nil))
 	require.Equal(t, http.StatusNoContent, first.Code)
 
-	// The second request hits another route but the same shared rate limiter, so
-	// the quota is exhausted. A per-route chain would answer 204 here.
 	second := httptest.NewRecorder()
-	srv.ServeHTTP(second, httptest.NewRequest(http.MethodGet, "http://overlay-b/", nil))
+	srv.ServeHTTP(second, httptest.NewRequest(http.MethodGet, "http://plain-b/", nil))
 	require.Equal(t, http.StatusTooManyRequests, second.Code)
+
+	// The promoting route runs its own rebuilt chain, so the shared quota does not
+	// apply to it.
+	third := httptest.NewRecorder()
+	srv.ServeHTTP(third, httptest.NewRequest(http.MethodGet, "http://promoting/", nil))
+	require.Equal(t, http.StatusNoContent, third.Code)
 }
