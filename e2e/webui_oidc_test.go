@@ -308,7 +308,7 @@ func setupOIDCWebUI(t *testing.T, idp *fakeOIDCIdP, presetName string) string {
 		Root:   "embed://webui",
 		RootFS: webui.Dist(),
 		SPA:    true,
-		Index:  "_shell.html",
+		Index:  "index.html",
 		Rules:  webuiRules,
 	})
 	require.NoError(t, err)

@@ -3,7 +3,6 @@ package idlewatcher
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 
@@ -75,20 +74,18 @@ func (w *Watcher) handleWakeEventsSSE(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Watcher) getFavIcon(ctx context.Context) (result iconfetch.Result, err error) {
-	r := w.route
-	hp := r.HomepageItem()
-	if hp.Icon != nil {
-		if hp.Icon.Source == icons.SourceRelative {
-			result, err = iconfetch.FindIcon(ctx, r, *hp.Icon.FullURL, icons.VariantNone)
-		} else {
-			result, err = iconfetch.FetchFavIconFromURL(ctx, hp.Icon)
-		}
+	hp := w.route.HomepageItem()
+	if hp.Icon != nil && hp.Icon.Source != icons.SourceRelative {
+		result, err = iconfetch.FetchFavIconFromURL(ctx, hp.Icon)
 	} else {
-		// try extract from "link[rel=icon]"
-		result, err = iconfetch.FindIcon(ctx, r, "/", icons.VariantNone)
+		result, err = iconfetch.FetchResultWithErrorf(http.StatusNotFound, "no icon found")
 	}
 	if result.StatusCode == 0 {
-		result.StatusCode = http.StatusOK
+		if err != nil {
+			result.StatusCode = http.StatusInternalServerError
+		} else {
+			result.StatusCode = http.StatusOK
+		}
 	}
 	return result, err
 }
@@ -117,13 +114,15 @@ func (w *Watcher) wakeFromHTTP(rw http.ResponseWriter, r *http.Request) (shouldN
 	// handle static files
 	switch r.URL.Path {
 	case idlewatcher.FavIconPath:
-		result, err := w.getFavIcon(r.Context())
-		if err != nil {
-			rw.WriteHeader(result.StatusCode)
-			fmt.Fprint(rw, err)
-			return false
+		if w.ready() {
+			return true
 		}
 		setNoStoreHeaders(rw.Header())
+		result, err := w.getFavIcon(r.Context())
+		if err != nil {
+			http.Error(rw, http.StatusText(result.StatusCode), result.StatusCode)
+			return false
+		}
 		serveStaticContent(rw, result.StatusCode, result.ContentType(), result.Icon)
 		return false
 	case idlewatcher.LoadingPageCSSPath:

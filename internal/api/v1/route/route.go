@@ -40,7 +40,7 @@ func Route(c *gin.Context) {
 
 	route, ok := ep.GetRoute(request.Which)
 	if ok {
-		c.JSON(http.StatusOK, routeResponse{route, ep.PublicURLs(route)})
+		c.JSON(http.StatusOK, routeResponse{Route: route, PublicURLs: ep.PublicURLs(route), Redact: isReadOnlyBearer(c)})
 		return
 	}
 	c.JSON(http.StatusNotFound, apitypes.Error("route not found"))

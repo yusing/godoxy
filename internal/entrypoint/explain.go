@@ -164,7 +164,7 @@ func (ep *Entrypoint) Explain(req ExplainRequest) (*ExplainResult, error) {
 	}
 	route, err := srv.resolveRequestRoute(r)
 	if err != nil {
-		if errors.Is(err, errSecureRouteRequiresSNI) || errors.Is(err, errSecureRouteMisdirected) {
+		if errors.Is(err, errSecureRouteRequiresTLS) || errors.Is(err, errSecureRouteRequiresSNI) || errors.Is(err, errSecureRouteMisdirected) {
 			result.Decision, result.DecidedBy, result.Detail = ExplainDenied, "entrypoint", err.Error()
 			return result, nil
 		}

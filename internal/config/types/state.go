@@ -4,37 +4,25 @@ import (
 	"context"
 	"errors"
 	"iter"
-	"net/http"
 
 	"github.com/yusing/godoxy/internal/routing"
-	"github.com/yusing/goutils/server"
 	"github.com/yusing/goutils/task"
 )
 
 type State interface {
-	InitFromFile(filename string) error
-	Init(data []byte) error
-
 	Task() *task.Task
 	Context() context.Context
 
 	Value() *Config
 
 	Entrypoint() routing.Entrypoint
-	ShortLinkMatcher() ShortLinkMatcher
-	AutoCertProvider() server.CertProvider
 
 	LoadOrStoreProvider(key string, value routing.Provider) (actual routing.Provider, loaded bool)
 	DeleteProvider(key string)
 	IterProviders() iter.Seq2[string, routing.Provider]
 	NumProviders() int
-	ActivateProviders(task.Parent) routing.ProviderActivationReport
 
-	FlushTmpLog() error
-
-	ActivateAPIServers(task.Parent) APIActivationReport
 	RuntimeSnapshot() RuntimeSnapshot
-	Stop(reason any)
 }
 
 // RuntimeMutationCoordinator serializes mutations of the authoritative
@@ -49,12 +37,6 @@ type RuntimeMutationCoordinator interface {
 // process-lifetime services that must follow configuration replacement.
 type RuntimeStateSource interface {
 	RuntimeState() State
-}
-
-type ShortLinkMatcher interface {
-	AddRoute(alias string)
-	DelRoute(alias string)
-	ServeHTTP(w http.ResponseWriter, r *http.Request)
 }
 
 var ErrConfigChanged = errors.New("config changed")

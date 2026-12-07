@@ -170,7 +170,7 @@ help = "Build the embedded WebUI when building the GoDoxy module."
 sandboxed = false
 cmd = '''
 if [ "$(go list -m 2>/dev/null)" = "github.com/yusing/godoxy" ] &&
-	[ ! -f "{webui_dir}/dist/client/_shell.html" ]; then
+	[ ! -f "{webui_dir}/dist/client/index.html" ]; then
 	@build-webui
 fi
 '''
@@ -397,10 +397,11 @@ help = "Regenerate Swagger docs and sync api.json into the wiki."
 sandboxed = false
 cmd = '''
 set -e
-swag init --parseDependency --parseInternal --parseFuncBody -g handler.go -d internal/api -o internal/api/v1/docs
-python3 scripts/fix-swagger-json.py
-rm internal/api/v1/docs/docs.go
-cp internal/api/v1/docs/swagger.json "{docs_dir}/public/api.json"
+go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --parseDependency --parseInternal --parseFuncBody --ot json -g handler.go -d internal/api -o internal/api/v1/docs
+go run ./scripts/fix-swagger
+if [ -d "{docs_dir}/public" ]; then
+	cp internal/api/v1/docs/swagger.json "{docs_dir}/public/api.json"
+fi
 '''
 
 [recipes.gen-api-types]
@@ -420,7 +421,14 @@ cmd = "@run cwd=cmd/cli ./gen"
 [recipes.update-wiki]
 help = "Regenerate wiki content from package docs."
 sandboxed = false
-cmd = "bun --bun scripts/update-wiki"
+cmd = '''
+set -e
+if [ ! -d "{docs_dir}" ]; then
+	echo "Skipping update-wiki: {docs_dir} does not exist"
+	exit 0
+fi
+bun --bun scripts/update-wiki
+'''
 
 [recipes.update-wiki.env]
 DOCS_DIR="{docs_dir}"

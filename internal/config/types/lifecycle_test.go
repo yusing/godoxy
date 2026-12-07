@@ -19,10 +19,9 @@ func TestLifecycleErrorsNeedNoCustomJSONMarshalers(t *testing.T) {
 	sentinel := errors.New("activation failed")
 	result := ReloadResult{
 		Committed: true,
-		Health:    ActivationDegraded,
+		Status:    RuntimeDegraded,
 		Issues: []ActivationIssue{{
 			Component: "provider",
-			Severity:  IssueDegraded,
 			Err:       gperr.Wrap(sentinel),
 		}},
 		Metrics: ComponentActivation{
@@ -42,19 +41,71 @@ func TestLifecycleErrorsNeedNoCustomJSONMarshalers(t *testing.T) {
 	require.NotContains(t, string(encoded), `"error"`)
 }
 
-func TestIssueSeverityFailsClosed(t *testing.T) {
+func TestReloadResultOK(t *testing.T) {
 	tests := []struct {
-		severity IssueSeverity
-		failure  bool
+		name   string
+		result ReloadResult
+		ok     bool
 	}{
-		{severity: IssueDegraded, failure: false},
-		{severity: IssueRejecting, failure: true},
-		{severity: IssueFailed, failure: true},
-		{severity: IssueSeverity("future"), failure: true},
-		{severity: IssueSeverity(""), failure: true},
+		{
+			name:   "healthy committed runtime",
+			result: ReloadResult{Committed: true, Status: RuntimeHealthy},
+			ok:     true,
+		},
+		{
+			name: "degraded committed runtime retains lifecycle diagnostics",
+			result: ReloadResult{
+				Committed: true,
+				Status:    RuntimeDegraded,
+				Issues: []ActivationIssue{{
+					Component: "provider",
+					Err:       gperr.New("agent not found"),
+				}},
+			},
+			ok: true,
+		},
+		{
+			name:   "failed runtime",
+			result: ReloadResult{Committed: true, Status: RuntimeFailed},
+		},
+		{
+			name:   "uncommitted runtime",
+			result: ReloadResult{Status: RuntimeHealthy},
+		},
+		{
+			name:   "malformed zero result",
+			result: ReloadResult{},
+		},
+		{
+			name:   "activating status fails closed",
+			result: ReloadResult{Committed: true, Status: RuntimeActivating},
+		},
+		{
+			name:   "stopping status fails closed",
+			result: ReloadResult{Committed: true, Status: RuntimeStopping},
+		},
+		{
+			name: "unrelated issue does not override healthy committed status",
+			result: ReloadResult{
+				Committed: true,
+				Status:    RuntimeHealthy,
+				Issues: []ActivationIssue{{
+					Component: "diagnostics",
+					Err:       gperr.New("historical diagnostic"),
+				}},
+			},
+			ok: true,
+		},
+		{
+			name:   "unknown future status fails closed",
+			result: ReloadResult{Committed: true, Status: RuntimeStatus("future")},
+		},
 	}
-	for _, test := range tests {
-		require.Equal(t, test.failure, test.severity.IsFailure(), string(test.severity))
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.ok, tt.result.OK())
+		})
 	}
 }
 
@@ -65,9 +116,9 @@ func TestReloadResultIssueErrorPreservesIdentity(t *testing.T) {
 	unrelated := errors.New("same message")
 	second := errors.New("future component failure")
 	result := ReloadResult{Issues: []ActivationIssue{
-		{Component: "first", Severity: IssueDegraded, Err: gperr.Wrap(first)},
-		{Component: "empty", Severity: IssueDegraded},
-		{Component: "future", Severity: IssueSeverity("future"), Err: gperr.Wrap(second)},
+		{Component: "first", Err: gperr.Wrap(first)},
+		{Component: "empty"},
+		{Component: "fatal", Fatal: true, Err: gperr.Wrap(second)},
 	}}
 
 	err := result.IssueError()

@@ -4,8 +4,8 @@ path /login {
 
 !path glob("/api/v1/*") &
 !path glob("/auth/*") &
-!path glob("/__tsr/*") &
-!path regex("(?i)\\.(js|css|png|jpg|jpeg|gif|ico|svg|webp|woff|woff2|ttf|eot)$") &
+!path glob("/_app/*") &
+!path regex("(?i)\\.(js|css|wasm|png|jpg|jpeg|gif|ico|svg|webp|woff|woff2|ttf|otf|eot)$") &
 !path /apple-icon.png &
 !path /favicon.ico &
 !path /icon0.svg &

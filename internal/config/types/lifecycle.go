@@ -7,18 +7,9 @@ import (
 	gperr "github.com/yusing/goutils/errs"
 )
 
-type ActivationHealth string
-
-const (
-	ActivationHealthy  ActivationHealth = "healthy"
-	ActivationDegraded ActivationHealth = "degraded"
-	ActivationFailed   ActivationHealth = "failed"
-)
-
 type RuntimeStatus string
 
 const (
-	RuntimePreparing  RuntimeStatus = "preparing"
 	RuntimeActivating RuntimeStatus = "activating"
 	RuntimeHealthy    RuntimeStatus = "healthy"
 	RuntimeDegraded   RuntimeStatus = "degraded"
@@ -26,25 +17,11 @@ const (
 	RuntimeStopping   RuntimeStatus = "stopping"
 )
 
-type IssueSeverity string
-
-const (
-	IssueRejecting IssueSeverity = "rejecting"
-	IssueDegraded  IssueSeverity = "degraded"
-	IssueFailed    IssueSeverity = "failed"
-)
-
-// IsFailure applies the lifecycle's fail-closed severity policy. Unknown
-// future values are failures until their semantics are explicitly defined.
-func (severity IssueSeverity) IsFailure() bool {
-	return severity != IssueDegraded
-}
-
 type ActivationIssue struct {
-	Component string        `json:"component"`
-	Subject   string        `json:"subject,omitempty"`
-	Severity  IssueSeverity `json:"severity"`
-	Err       gperr.Error   `json:"error"`
+	Component string      `json:"component"`
+	Subject   string      `json:"subject,omitempty"`
+	Fatal     bool        `json:"fatal,omitempty"`
+	Err       gperr.Error `json:"error"`
 }
 
 type ComponentActivation struct {
@@ -67,9 +44,13 @@ type ActivationReport struct {
 
 type ReloadResult struct {
 	Committed bool              `json:"committed"`
-	Health    ActivationHealth  `json:"health"`
+	Status    RuntimeStatus     `json:"status"`
 	Issues    []ActivationIssue `json:"issues,omitempty"`
 	ActivationReport
+}
+
+func (result ReloadResult) OK() bool {
+	return result.Committed && (result.Status == RuntimeHealthy || result.Status == RuntimeDegraded)
 }
 
 // IssueError preserves all lifecycle error identities in one projection for
@@ -86,6 +67,5 @@ func (result ReloadResult) IssueError() error {
 
 type RuntimeSnapshot struct {
 	Status     RuntimeStatus    `json:"status"`
-	Health     ActivationHealth `json:"health,omitempty" extensions:"x-omitempty"`
 	Activation ActivationReport `json:"activation"`
 }

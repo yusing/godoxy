@@ -210,7 +210,7 @@ func (srv *httpServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r = accesslog.WithRequestInfo(r)
 	}
 	switch {
-	case errors.Is(err, errSecureRouteRequiresSNI), errors.Is(err, errSecureRouteMisdirected),
+	case errors.Is(err, errSecureRouteRequiresTLS), errors.Is(err, errSecureRouteRequiresSNI), errors.Is(err, errSecureRouteMisdirected),
 		errors.Is(err, errStrictSNIRequired), errors.Is(err, errStrictSNIMisdirected):
 		http.Error(w, err.Error(), http.StatusMisdirectedRequest)
 		return
@@ -363,8 +363,25 @@ func (srv *httpServer) resolveRequestRoute(req *http.Request) (routing.HTTPRoute
 	if req.TLS != nil && srv.ep.cfg.StrictSNI && !sameHTTPRoute(hostRoute, srv.FindRoute(req.TLS.ServerName)) {
 		return nil, errStrictSNIMisdirected
 	}
-	// Skip per-route mTLS resolution if no TLS or a global mTLS profile is configured
-	if req.TLS == nil || srv.ep.cfg.InboundMTLSProfile != "" {
+	if req.TLS == nil {
+		_, globalSecure, err := srv.resolveInboundMTLSProfileForGlobal()
+		if err != nil {
+			return nil, err
+		}
+		if globalSecure {
+			return nil, errSecureRouteRequiresTLS
+		}
+		_, hostSecure, err := srv.resolveInboundMTLSProfileForRoute(hostRoute)
+		if err != nil {
+			return nil, err
+		}
+		if hostSecure {
+			return nil, errSecureRouteRequiresTLS
+		}
+		return hostRoute, nil
+	}
+	// Skip per-route mTLS resolution if a global mTLS profile is configured
+	if srv.ep.cfg.InboundMTLSProfile != "" {
 		return hostRoute, nil
 	}
 

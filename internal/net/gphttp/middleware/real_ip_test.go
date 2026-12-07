@@ -137,3 +137,86 @@ func TestSetRealIPSkipsInvalidHeaderValue(t *testing.T) {
 	expect.Equal(t, result.ResponseStatus, http.StatusOK)
 	expect.Equal(t, result.RemoteAddr, "127.0.0.1:1234")
 }
+
+func TestSetRealIPNonRecursiveCommaSeparatedXFFWithCIDRWhitelist(t *testing.T) {
+	mid, err := BuildMiddlewareFromChainRaw("test", []map[string]any{
+		{"use": "real_ip", "header": "X-Forwarded-For", "from": []string{"127.0.0.1"}, "recursive": false},
+		{"use": "cidr_whitelist", "allow": []string{"127.0.0.0/8", "10.0.0.0/8"}},
+	})
+	expect.NoError(t, err)
+
+	reached := false
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+	req.RemoteAddr = "127.0.0.1:4321"
+	req.Header.Set("X-Forwarded-For", "10.0.0.5, 203.0.113.50")
+	w := httptest.NewRecorder()
+
+	mid.ModifyRequest(func(w http.ResponseWriter, _ *http.Request) {
+		reached = true
+		w.WriteHeader(http.StatusOK)
+	}, w, req)
+
+	expect.Equal(t, w.Code, http.StatusForbidden)
+	expect.Equal(t, reached, false)
+	expect.Equal(t, req.RemoteAddr, "203.0.113.50:4321")
+}
+
+func TestSetRealIPRecursiveMultiHopAndMultipleHeaderLines(t *testing.T) {
+	realip, err := RealIP.New(OptionsRaw{
+		"header":    "X-Forwarded-For",
+		"from":      []string{"127.0.0.0/8", "10.0.0.0/8"},
+		"recursive": true,
+	})
+	expect.NoError(t, err)
+
+	t.Run("comma-separated hops", func(t *testing.T) {
+		result, err := newMiddlewareTest(realip, &testArgs{
+			remoteAddr: "127.0.0.1:1234",
+			headers: http.Header{
+				"X-Forwarded-For": []string{"198.51.100.1, 203.0.113.50, 10.0.0.2"},
+			},
+		})
+		expect.NoError(t, err)
+		expect.Equal(t, result.RemoteAddr, "203.0.113.50:1234")
+	})
+
+	t.Run("earlier single-IP line cannot override later comma-separated line", func(t *testing.T) {
+		result, err := newMiddlewareTest(realip, &testArgs{
+			remoteAddr: "127.0.0.1:1234",
+			headers: http.Header{
+				"X-Forwarded-For": []string{"198.51.100.1", "203.0.113.50, 10.0.0.2"},
+			},
+		})
+		expect.NoError(t, err)
+		expect.Equal(t, result.RemoteAddr, "203.0.113.50:1234")
+	})
+
+	t.Run("recursive fails closed on invalid right-hand token", func(t *testing.T) {
+		result, err := newMiddlewareTest(realip, &testArgs{
+			remoteAddr: "127.0.0.1:1234",
+			headers: http.Header{
+				"X-Forwarded-For": []string{"198.51.100.1", "203.0.113.50, not-an-ip, 10.0.0.2"},
+			},
+		})
+		expect.NoError(t, err)
+		expect.Equal(t, result.RemoteAddr, "127.0.0.1:1234")
+	})
+}
+
+func TestSetRealIPNonRecursiveFailsClosedOnInvalidRightHandToken(t *testing.T) {
+	realip, err := RealIP.New(OptionsRaw{
+		"header":    "X-Forwarded-For",
+		"from":      []string{"127.0.0.0/8"},
+		"recursive": false,
+	})
+	expect.NoError(t, err)
+
+	result, err := newMiddlewareTest(realip, &testArgs{
+		remoteAddr: "127.0.0.1:1234",
+		headers: http.Header{
+			"X-Forwarded-For": []string{"203.0.113.50, not-an-ip"},
+		},
+	})
+	expect.NoError(t, err)
+	expect.Equal(t, result.RemoteAddr, "127.0.0.1:1234")
+}

@@ -16,7 +16,7 @@ func setupFakeWebUIDist(t *testing.T) {
 	tmpDir := t.TempDir()
 	distDir := filepath.Join(tmpDir, "webui", "dist", "client")
 	require.NoError(t, os.MkdirAll(distDir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(distDir, "_shell.html"), []byte("<!doctype html><html><body>godoxy</body></html>"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(distDir, "index.html"), []byte("<!doctype html><html><body>godoxy</body></html>"), 0o644))
 	t.Chdir(tmpDir)
 }
 
@@ -57,7 +57,7 @@ func TestInitWebUIRouteMultipleAliases(t *testing.T) {
 		seenProviderRoutes[r] = alias
 	}
 
-	report := state.ActivateProviders(state.Task())
+	report := state.activateProviders(state.Task())
 	require.Equal(t, 3, report.ActiveRoutes)
 	require.Zero(t, report.FailedProviders)
 
@@ -91,7 +91,7 @@ func TestInitWebUIRouteMultipleLegacyAliases(t *testing.T) {
 
 	require.NoError(t, state.initWebUIRoute())
 
-	report := state.ActivateProviders(state.Task())
+	report := state.activateProviders(state.Task())
 	require.Equal(t, 2, report.ActiveRoutes)
 
 	r1, ok := state.entrypoint.HTTPRoutes().Get("ui-1")

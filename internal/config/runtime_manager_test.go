@@ -3,7 +3,6 @@ package config
 import (
 	"context"
 	"errors"
-	"iter"
 	"os"
 	"path/filepath"
 	"sync"
@@ -17,15 +16,18 @@ import (
 	"github.com/yusing/godoxy/internal/routing"
 	gperr "github.com/yusing/goutils/errs"
 	"github.com/yusing/goutils/events"
-	"github.com/yusing/goutils/server"
 	strutils "github.com/yusing/goutils/strings"
-	"github.com/yusing/goutils/synk"
 	"github.com/yusing/goutils/task"
 )
 
 type lifecycleTestMetrics struct {
 	activation configtypes.ComponentActivation
 	calls      atomic.Int32
+}
+
+func (metrics *lifecycleTestMetrics) Activate() configtypes.ComponentActivation {
+	metrics.calls.Add(1)
+	return metrics.activation
 }
 
 type lifecycleTestNotifier struct {
@@ -45,150 +47,116 @@ func (notifier *lifecycleTestNotifier) Len() int {
 	return len(notifier.messages)
 }
 
-func (metrics *lifecycleTestMetrics) Activate() configtypes.ComponentActivation {
-	metrics.calls.Add(1)
-	return metrics.activation
-}
-
 type lifecycleTestState struct {
-	cfg  configtypes.Config
-	task *task.Task
+	*state
 
-	initErr error
-	issues  []configtypes.ActivationIssue
-	initFn  func(*lifecycleTestState) error
+	warnings  []configtypes.ActivationIssue
+	reject    *configtypes.ActivationIssue
+	prepareFn func(*lifecycleTestState) ([]configtypes.ActivationIssue, *configtypes.ActivationIssue)
 
-	providers           routing.ProviderActivationReport
+	mockProviders       routing.ProviderActivationReport
 	api                 configtypes.APIActivationReport
 	activateProvidersFn func(task.Parent, *lifecycleTestState) routing.ProviderActivationReport
 	activateAPIFn       func(task.Parent, *lifecycleTestState) configtypes.APIActivationReport
 
 	providerCalls atomic.Int32
 	apiCalls      atomic.Int32
-	flushCalls    atomic.Int32
 	stopCalls     atomic.Int32
 
-	mu         sync.Mutex
-	status     configtypes.RuntimeStatus
-	activation configtypes.ActivationReport
-	stopReason any
+	mu                 sync.Mutex
+	activatedProviders routing.ProviderActivationReport
+	stopReason         any
 }
 
 func newLifecycleTestState(name string) *lifecycleTestState {
-	state := &lifecycleTestState{
-		cfg:    configtypes.DefaultConfig(),
-		task:   task.RootTask(name, false),
-		status: configtypes.RuntimePreparing,
+	base := NewState()
+	base.task = task.RootTask(name, false)
+	s := &lifecycleTestState{
+		state: base,
 		api: configtypes.APIActivationReport{
 			Main: configtypes.ComponentActivation{Configured: true, Required: true, Ready: true},
 		},
 	}
-	configtypes.SetCtx(state.task, state)
-	return state
+	configtypes.SetCtx(s.task, s)
+	return s
 }
 
-func (state *lifecycleTestState) InitFromFile(string) error {
-	if state.initFn != nil {
-		return state.initFn(state)
+func (s *lifecycleTestState) prepare(string) ([]configtypes.ActivationIssue, *configtypes.ActivationIssue) {
+	if s.prepareFn != nil {
+		return s.prepareFn(s)
 	}
-	return state.initErr
+	return s.warnings, s.reject
 }
 
-func (state *lifecycleTestState) Init([]byte) error { return state.InitFromFile("") }
-func (state *lifecycleTestState) Task() *task.Task  { return state.task }
-func (state *lifecycleTestState) Context() context.Context {
-	return state.task.Context()
+func (s *lifecycleTestState) NumProviders() int {
+	return len(s.mockProviders.Providers)
 }
-func (state *lifecycleTestState) Value() *configtypes.Config { return &state.cfg }
-func (state *lifecycleTestState) Entrypoint() routing.Entrypoint {
-	return nil
-}
-func (state *lifecycleTestState) ShortLinkMatcher() configtypes.ShortLinkMatcher { return nil }
-func (state *lifecycleTestState) AutoCertProvider() server.CertProvider          { return nil }
-func (state *lifecycleTestState) LoadOrStoreProvider(string, routing.Provider) (routing.Provider, bool) {
-	return nil, false
-}
-func (state *lifecycleTestState) DeleteProvider(string) {}
-func (state *lifecycleTestState) IterProviders() iter.Seq2[string, routing.Provider] {
-	return func(func(string, routing.Provider) bool) {}
-}
-func (state *lifecycleTestState) NumProviders() int { return len(state.providers.Providers) }
-func (state *lifecycleTestState) ActivateProviders(parent task.Parent) routing.ProviderActivationReport {
-	state.providerCalls.Add(1)
-	if state.activateProvidersFn != nil {
-		return state.activateProvidersFn(parent, state)
+
+func (s *lifecycleTestState) activateProviders(parent task.Parent) routing.ProviderActivationReport {
+	s.providerCalls.Add(1)
+	if s.activateProvidersFn != nil {
+		return s.activateProvidersFn(parent, s)
 	}
-	return state.providers
+	return s.mockProviders
 }
 
-func (state *lifecycleTestState) FlushTmpLog() error {
-	state.flushCalls.Add(1)
-	return nil
-}
-
-func (state *lifecycleTestState) ActivateAPIServers(parent task.Parent) configtypes.APIActivationReport {
-	state.apiCalls.Add(1)
-	if state.activateAPIFn != nil {
-		return state.activateAPIFn(parent, state)
+func (s *lifecycleTestState) activateAPIServers(parent task.Parent) configtypes.APIActivationReport {
+	s.apiCalls.Add(1)
+	if s.activateAPIFn != nil {
+		return s.activateAPIFn(parent, s)
 	}
-	return state.api
+	return s.api
 }
 
-func (state *lifecycleTestState) RuntimeSnapshot() configtypes.RuntimeSnapshot {
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	return configtypes.RuntimeSnapshot{Status: state.status, Activation: state.activation}
+func (s *lifecycleTestState) finalize(report configtypes.ActivationReport, warnings []configtypes.ActivationIssue) configtypes.ReloadResult {
+	s.mu.Lock()
+	s.activatedProviders = report.Providers
+	s.mu.Unlock()
+	return s.state.finalize(report, warnings)
 }
 
-func (state *lifecycleTestState) Stop(reason any) {
-	state.stopCalls.Add(1)
-	state.mu.Lock()
-	state.status = configtypes.RuntimeStopping
-	state.stopReason = reason
-	state.mu.Unlock()
-	state.task.FinishAndWait(reason)
-}
-
-func (state *lifecycleTestState) PreparationIssues() []configtypes.ActivationIssue {
-	return append([]configtypes.ActivationIssue(nil), state.issues...)
-}
-func (state *lifecycleTestState) discardTmpLog() {}
-func (state *lifecycleTestState) setStatus(status configtypes.RuntimeStatus) {
-	state.mu.Lock()
-	state.status = status
-	state.mu.Unlock()
-}
-
-func (state *lifecycleTestState) setActivation(report configtypes.ActivationReport, issues []configtypes.ActivationIssue) {
-	state.mu.Lock()
-	state.activation = report
-	switch activationHealth(append(issues, issuesFromActivation(report)...), report) {
-	case configtypes.ActivationHealthy:
-		state.status = configtypes.RuntimeHealthy
-	case configtypes.ActivationDegraded:
-		state.status = configtypes.RuntimeDegraded
-	case configtypes.ActivationFailed:
-		state.status = configtypes.RuntimeFailed
+func (s *lifecycleTestState) RuntimeSnapshot() configtypes.RuntimeSnapshot {
+	switch s.phase.Load() {
+	case phaseActivating:
+		return configtypes.RuntimeSnapshot{Status: configtypes.RuntimeActivating}
+	case phaseStopping:
+		return configtypes.RuntimeSnapshot{Status: configtypes.RuntimeStopping}
+	default:
+		act := s.activation.Load()
+		s.mu.Lock()
+		providers := s.activatedProviders
+		s.mu.Unlock()
+		report := configtypes.ActivationReport{
+			Providers: providers,
+			API:       act.api,
+			Metrics:   act.metrics,
+		}
+		status, finalReport, _ := evaluateActivation(report, act.issues, context.Cause(s.Context()))
+		return configtypes.RuntimeSnapshot{
+			Status:     status,
+			Activation: finalReport,
+		}
 	}
-	state.mu.Unlock()
 }
 
-func setCommittedState(t *testing.T, manager *RuntimeManager, state configtypes.State) {
+func (s *lifecycleTestState) Stop(reason any) {
+	s.stopCalls.Add(1)
+	s.mu.Lock()
+	s.stopReason = reason
+	s.mu.Unlock()
+	s.state.Stop(reason)
+}
+
+func setCommittedState(t *testing.T, manager *RuntimeManager, state managedState) {
 	t.Helper()
 	previous := manager.active.Load()
-	manager.active = synk.Value[configtypes.State]{}
-	if state != nil {
-		manager.active.Store(state)
-	}
+	manager.commitState(state)
 	t.Cleanup(func() {
 		current := manager.active.Load()
-		if current != nil && current != previous {
-			current.Stop(nil)
+		if current != nil && current.state != nil && (previous == nil || current.state != previous.state) {
+			current.state.Stop(nil)
 		}
-		manager.active = synk.Value[configtypes.State]{}
-		if previous != nil {
-			manager.active.Store(previous)
-		}
+		manager.active.Store(previous)
 	})
 }
 
@@ -233,7 +201,7 @@ func TestRuntimeManagerCommitsHealthyInitialLoad(t *testing.T) {
 	})
 
 	require.True(t, result.Committed)
-	require.Equal(t, configtypes.ActivationHealthy, result.Health)
+	require.Equal(t, configtypes.RuntimeHealthy, result.Status)
 	require.Same(t, candidate, manager.RuntimeState())
 	require.EqualValues(t, 1, initializerCalls.Load())
 	require.EqualValues(t, 1, candidate.providerCalls.Load())
@@ -244,7 +212,7 @@ func TestRuntimeManagerCommitsHealthyInitialLoad(t *testing.T) {
 
 func TestRuntimeManagerDoesNotStartAPIsWhenInitialRuntimeInitializationFails(t *testing.T) {
 	candidate := newLifecycleTestState("candidate-initialization-failure")
-	candidate.providers.Add(routing.ProviderActivation{
+	candidate.mockProviders.Add(routing.ProviderActivation{
 		Provider:        "self-hosted-identity",
 		ActiveRoutes:    1,
 		DesiredRoutes:   1,
@@ -263,7 +231,7 @@ func TestRuntimeManagerDoesNotStartAPIsWhenInitialRuntimeInitializationFails(t *
 	})
 
 	require.True(t, result.Committed)
-	require.Equal(t, configtypes.ActivationFailed, result.Health)
+	require.Equal(t, configtypes.RuntimeFailed, result.Status)
 	require.Same(t, candidate, manager.RuntimeState())
 	require.Equal(t, 1, result.Providers.ActiveRoutes)
 	require.Zero(t, candidate.apiCalls.Load())
@@ -282,7 +250,7 @@ func TestRuntimeManagerDoesNotStartAPIsWhenInitialRuntimeInitializationFails(t *
 
 func TestRuntimeManagerCancelsInitialRuntimeInitializationWithCandidate(t *testing.T) {
 	candidate := newLifecycleTestState("candidate-canceled-initialization")
-	candidate.providers.Add(routing.ProviderActivation{
+	candidate.mockProviders.Add(routing.ProviderActivation{
 		Provider:        "self-hosted-identity",
 		ActiveRoutes:    1,
 		DesiredRoutes:   1,
@@ -313,7 +281,7 @@ func TestRuntimeManagerCancelsInitialRuntimeInitializationWithCandidate(t *testi
 	}
 
 	require.True(t, result.Committed)
-	require.Equal(t, configtypes.ActivationFailed, result.Health)
+	require.Equal(t, configtypes.RuntimeFailed, result.Status)
 	require.Same(t, candidate, manager.RuntimeState())
 	require.ErrorIs(t, result.IssueError(), context.Canceled)
 	require.Zero(t, candidate.apiCalls.Load())
@@ -332,7 +300,7 @@ func TestRuntimeManagerCommitsHealthyReload(t *testing.T) {
 	result := manager.Reload()
 
 	require.True(t, result.Committed)
-	require.Equal(t, configtypes.ActivationHealthy, result.Health)
+	require.Equal(t, configtypes.RuntimeHealthy, result.Status)
 	require.Same(t, candidate, manager.RuntimeState())
 	require.EqualValues(t, 1, oldState.stopCalls.Load())
 	require.EqualValues(t, 1, candidate.providerCalls.Load())
@@ -344,7 +312,7 @@ func TestRuntimeManagerCommitsPartialActivationAndAttemptsEverySubsystem(t *test
 	oldState := newLifecycleTestState("old-runtime")
 	candidate := newLifecycleTestState("candidate-runtime")
 	routeErr := errors.New("route listener occupied")
-	candidate.providers.Add(routing.ProviderActivation{
+	candidate.mockProviders.Add(routing.ProviderActivation{
 		Provider:        "docker.local",
 		DesiredRoutes:   2,
 		AttemptedRoutes: 2,
@@ -366,7 +334,7 @@ func TestRuntimeManagerCommitsPartialActivationAndAttemptsEverySubsystem(t *test
 	result := manager.Reload()
 
 	require.True(t, result.Committed)
-	require.Equal(t, configtypes.ActivationDegraded, result.Health)
+	require.Equal(t, configtypes.RuntimeDegraded, result.Status)
 	require.Same(t, candidate, manager.RuntimeState())
 	require.EqualValues(t, 1, oldState.stopCalls.Load())
 	require.ErrorIs(t, oldState.stopReason.(error), configtypes.ErrConfigChanged)
@@ -384,7 +352,7 @@ func TestRuntimeManagerCommitsPartialActivationAndAttemptsEverySubsystem(t *test
 func TestRuntimeManagerKeepsCommittedRuntimeWhenAllRoutesFail(t *testing.T) {
 	oldState := newLifecycleTestState("old-runtime-all-fail")
 	candidate := newLifecycleTestState("candidate-runtime-all-fail")
-	candidate.providers.Add(routing.ProviderActivation{
+	candidate.mockProviders.Add(routing.ProviderActivation{
 		Provider:        "file.routes",
 		DesiredRoutes:   1,
 		AttemptedRoutes: 1,
@@ -401,7 +369,7 @@ func TestRuntimeManagerKeepsCommittedRuntimeWhenAllRoutesFail(t *testing.T) {
 	result := manager.Reload()
 
 	require.True(t, result.Committed)
-	require.Equal(t, configtypes.ActivationFailed, result.Health)
+	require.Equal(t, configtypes.RuntimeFailed, result.Status)
 	require.Same(t, candidate, manager.RuntimeState())
 	require.True(t, result.API.Main.Ready)
 	require.True(t, result.Metrics.Ready)
@@ -413,11 +381,11 @@ func TestRuntimeManagerDegradesWhenOneProviderFailsAndAnotherServes(t *testing.T
 	oldState := newLifecycleTestState("old-runtime-provider-partial")
 	candidate := newLifecycleTestState("candidate-runtime-provider-partial")
 	providerErr := errors.New("docker provider unavailable")
-	candidate.providers.Add(routing.ProviderActivation{
+	candidate.mockProviders.Add(routing.ProviderActivation{
 		Provider:            "docker.failed",
 		InfrastructureError: gperr.Wrap(providerErr),
 	})
-	candidate.providers.Add(routing.ProviderActivation{
+	candidate.mockProviders.Add(routing.ProviderActivation{
 		Provider:        "file.ready",
 		DesiredRoutes:   1,
 		AttemptedRoutes: 1,
@@ -431,14 +399,14 @@ func TestRuntimeManagerDegradesWhenOneProviderFailsAndAnotherServes(t *testing.T
 	result := manager.Reload()
 
 	require.True(t, result.Committed)
-	require.Equal(t, configtypes.ActivationDegraded, result.Health)
+	require.Equal(t, configtypes.RuntimeDegraded, result.Status)
 	require.Same(t, candidate, manager.RuntimeState())
 	require.Equal(t, 1, result.Providers.ReadyProviders)
 	require.Equal(t, 1, result.Providers.FailedProviders)
 	require.Equal(t, 1, result.Providers.ActiveRoutes)
 	require.Equal(t, 0, result.Providers.FailedRoutes)
 	require.Len(t, result.Issues, 1)
-	require.Equal(t, configtypes.IssueDegraded, result.Issues[0].Severity)
+	require.False(t, result.Issues[0].Fatal)
 	require.ErrorIs(t, result.Issues[0].Err, providerErr)
 	require.EqualValues(t, 1, candidate.apiCalls.Load())
 	require.EqualValues(t, 1, metrics.calls.Load())
@@ -448,13 +416,12 @@ func TestRuntimeManagerRejectsWrappedErrorWithoutFlattening(t *testing.T) {
 	oldState := newLifecycleTestState("old-runtime-rejection")
 	candidate := newLifecycleTestState("candidate-runtime-rejection")
 	sentinel := errors.New("semantic validation failed")
-	wrapped := RejectingError{err: errors.Join(errors.New("invalid config"), sentinel)}
-	candidate.initErr = wrapped
-	candidate.issues = []configtypes.ActivationIssue{{
+	wrapped := errors.Join(errors.New("invalid config"), sentinel)
+	candidate.reject = &configtypes.ActivationIssue{
 		Component: "config",
-		Severity:  configtypes.IssueRejecting,
+		Fatal:     true,
 		Err:       gperr.Wrap(wrapped),
-	}}
+	}
 	metrics := &lifecycleTestMetrics{}
 	manager := lifecycleTestManager(candidate, metrics)
 	setCommittedState(t, manager, oldState)
@@ -466,7 +433,7 @@ func TestRuntimeManagerRejectsWrappedErrorWithoutFlattening(t *testing.T) {
 	result := manager.Reload()
 
 	require.False(t, result.Committed)
-	require.Equal(t, configtypes.ActivationFailed, result.Health)
+	require.Equal(t, configtypes.RuntimeFailed, result.Status)
 	require.Same(t, oldState, manager.RuntimeState())
 	require.ErrorIs(t, result.Issues[0].Err, sentinel)
 	require.EqualValues(t, 0, oldState.stopCalls.Load())
@@ -482,15 +449,13 @@ func TestRuntimeManagerRejectsWrappedErrorWithoutFlattening(t *testing.T) {
 	require.Contains(t, string(encoded), "semantic validation failed")
 }
 
-func TestRuntimeManagerDoesNotClassifyErrorsByMessage(t *testing.T) {
+func TestRuntimeManagerPreservesIssueErrorIdentity(t *testing.T) {
 	oldState := newLifecycleTestState("old-runtime-collision")
 	candidate := newLifecycleTestState("candidate-runtime-collision")
 	rejectingSentinel := errors.New("same message")
 	unrelated := errors.New("same message")
-	candidate.initErr = unrelated
-	candidate.issues = []configtypes.ActivationIssue{{
+	candidate.warnings = []configtypes.ActivationIssue{{
 		Component: "provider",
-		Severity:  configtypes.IssueDegraded,
 		Err:       gperr.Wrap(unrelated),
 	}}
 	metrics := &lifecycleTestMetrics{activation: configtypes.ComponentActivation{Configured: true, Ready: true}}
@@ -500,40 +465,23 @@ func TestRuntimeManagerDoesNotClassifyErrorsByMessage(t *testing.T) {
 	result := manager.Reload()
 
 	require.True(t, result.Committed)
-	require.Equal(t, configtypes.ActivationDegraded, result.Health)
+	require.Equal(t, configtypes.RuntimeDegraded, result.Status)
 	require.ErrorIs(t, result.Issues[0].Err, unrelated)
 	require.NotErrorIs(t, result.Issues[0].Err, rejectingSentinel)
-}
-
-func TestRuntimeManagerFailsClosedForUnknownPreparationSeverity(t *testing.T) {
-	oldState := newLifecycleTestState("old-runtime-unknown")
-	candidate := newLifecycleTestState("candidate-runtime-unknown")
-	unknownErr := errors.New("future preparation policy")
-	candidate.issues = []configtypes.ActivationIssue{{
-		Component: "future-component",
-		Severity:  configtypes.IssueSeverity("future"),
-		Err:       gperr.Wrap(unknownErr),
-	}}
-	metrics := &lifecycleTestMetrics{}
-	manager := lifecycleTestManager(candidate, metrics)
-	setCommittedState(t, manager, oldState)
-
-	result := manager.Reload()
-
-	require.False(t, result.Committed)
-	require.Same(t, oldState, manager.RuntimeState())
-	require.ErrorIs(t, result.Issues[0].Err, unknownErr)
-	require.Zero(t, metrics.calls.Load())
 }
 
 func TestRuntimeManagerCancellationBeforeAcceptanceRetainsPreviousRuntime(t *testing.T) {
 	oldState := newLifecycleTestState("old-runtime-cancel-before")
 	candidate := newLifecycleTestState("candidate-runtime-cancel-before")
 	preparationStarted := make(chan struct{})
-	candidate.initFn = func(state *lifecycleTestState) error {
+	candidate.prepareFn = func(s *lifecycleTestState) ([]configtypes.ActivationIssue, *configtypes.ActivationIssue) {
 		close(preparationStarted)
-		<-state.Context().Done()
-		return context.Cause(state.Context())
+		<-s.Context().Done()
+		return nil, &configtypes.ActivationIssue{
+			Component: "runtime",
+			Fatal:     true,
+			Err:       gperr.Wrap(context.Cause(s.Context())),
+		}
 	}
 	metrics := &lifecycleTestMetrics{}
 	manager := lifecycleTestManager(candidate, metrics)
@@ -549,7 +497,7 @@ func TestRuntimeManagerCancellationBeforeAcceptanceRetainsPreviousRuntime(t *tes
 
 	require.False(t, result.Committed)
 	require.Same(t, oldState, manager.RuntimeState())
-	require.Equal(t, configtypes.ActivationFailed, result.Health)
+	require.Equal(t, configtypes.RuntimeFailed, result.Status)
 	require.ErrorIs(t, result.Issues[len(result.Issues)-1].Err, context.Canceled)
 	require.Zero(t, oldState.stopCalls.Load())
 	require.EqualValues(t, 1, candidate.stopCalls.Load())
@@ -561,7 +509,7 @@ func TestRuntimeManagerClassifiesMainAndLocalAPIFailuresIndependently(t *testing
 	tests := []struct {
 		name   string
 		api    configtypes.APIActivationReport
-		health configtypes.ActivationHealth
+		status configtypes.RuntimeStatus
 		err    error
 	}{
 		{
@@ -570,7 +518,7 @@ func TestRuntimeManagerClassifiesMainAndLocalAPIFailuresIndependently(t *testing
 				Main:  configtypes.ComponentActivation{Configured: true, Required: true, Ready: true},
 				Local: configtypes.ComponentActivation{Configured: true, Err: gperr.Wrap(localErr)},
 			},
-			health: configtypes.ActivationDegraded,
+			status: configtypes.RuntimeDegraded,
 			err:    localErr,
 		},
 		{
@@ -579,7 +527,7 @@ func TestRuntimeManagerClassifiesMainAndLocalAPIFailuresIndependently(t *testing
 				Main:  configtypes.ComponentActivation{Configured: true, Required: true, Err: gperr.Wrap(mainErr)},
 				Local: configtypes.ComponentActivation{Configured: true, Ready: true},
 			},
-			health: configtypes.ActivationFailed,
+			status: configtypes.RuntimeFailed,
 			err:    mainErr,
 		},
 	}
@@ -596,7 +544,7 @@ func TestRuntimeManagerClassifiesMainAndLocalAPIFailuresIndependently(t *testing
 			result := manager.Reload()
 
 			require.True(t, result.Committed)
-			require.Equal(t, test.health, result.Health)
+			require.Equal(t, test.status, result.Status)
 			require.Same(t, candidate, manager.RuntimeState())
 			require.ErrorIs(t, result.Issues[0].Err, test.err)
 			require.Equal(t, test.api.Main, result.API.Main)
@@ -611,7 +559,7 @@ func TestRuntimeManagerClassifiesMainAndLocalAPIFailuresIndependently(t *testing
 func TestRuntimeManagerPublishesStoppedResourcesAsNotReadyAfterCandidateCancellation(t *testing.T) {
 	oldState := newLifecycleTestState("old-runtime-cancel-during-activation")
 	candidate := newLifecycleTestState("candidate-runtime-cancel-during-activation")
-	candidate.providers.Add(routing.ProviderActivation{
+	candidate.mockProviders.Add(routing.ProviderActivation{
 		Provider:        "ready-before-cancel",
 		DesiredRoutes:   1,
 		AttemptedRoutes: 1,
@@ -653,7 +601,7 @@ func TestRuntimeManagerPublishesStoppedResourcesAsNotReadyAfterCandidateCancella
 	}
 
 	require.True(t, result.Committed)
-	require.Equal(t, configtypes.ActivationFailed, result.Health)
+	require.Equal(t, configtypes.RuntimeFailed, result.Status)
 	require.Same(t, candidate, manager.RuntimeState())
 	require.ErrorIs(t, result.IssueError(), context.Canceled)
 	require.Zero(t, result.Providers.ActiveRoutes)
@@ -709,7 +657,7 @@ func TestRuntimeManagerRejectsMalformedConfigurationAndRetainsRuntime(t *testing
 	result := manager.Reload()
 
 	require.False(t, result.Committed)
-	require.Equal(t, configtypes.ActivationFailed, result.Health)
+	require.Equal(t, configtypes.RuntimeFailed, result.Status)
 	require.Same(t, oldState, manager.RuntimeState())
 	require.NotEmpty(t, result.Issues)
 	require.Zero(t, metrics.calls.Load())
@@ -725,7 +673,7 @@ func TestStateReportsProviderConstructionFailureInActivationCounts(t *testing.T)
 	err := state.loadRouteProviders()
 	require.Error(t, err)
 
-	report := state.ActivateProviders(state.Task())
+	report := state.activateProviders(state.Task())
 	require.Len(t, report.Providers, 1)
 	require.Equal(t, 1, report.FailedProviders)
 	require.Equal(t, 0, report.ReadyProviders)
@@ -733,19 +681,19 @@ func TestStateReportsProviderConstructionFailureInActivationCounts(t *testing.T)
 	require.Error(t, report.Providers[0].InfrastructureError)
 }
 
-func TestActivationHealthFailsForUnknownFutureIssueAndAcceptsEmptyProvider(t *testing.T) {
+func TestDeriveStatusAcceptsEmptyProviderAndFailsOnFatalIssue(t *testing.T) {
 	empty := routing.ProviderActivationReport{}
 	empty.Add(routing.ProviderActivation{Provider: "future-dynamic", EventLoopReady: true})
 	require.False(t, empty.AllFailed())
 	require.Equal(t, 1, empty.ReadyProviders)
-	require.Equal(t, configtypes.ActivationHealthy, activationHealth(nil, configtypes.ActivationReport{Providers: empty}))
+	require.Equal(t, configtypes.RuntimeHealthy, deriveStatus(nil, configtypes.ActivationReport{Providers: empty}))
 
 	issues := []configtypes.ActivationIssue{{
 		Component: "future-component",
-		Severity:  configtypes.IssueSeverity("future"),
-		Err:       gperr.New("unknown activation policy"),
+		Fatal:     true,
+		Err:       gperr.New("fatal activation issue"),
 	}}
-	require.Equal(t, configtypes.ActivationFailed, activationHealth(issues, configtypes.ActivationReport{}))
+	require.Equal(t, configtypes.RuntimeFailed, deriveStatus(issues, configtypes.ActivationReport{}))
 }
 
 var _ managedState = (*lifecycleTestState)(nil)

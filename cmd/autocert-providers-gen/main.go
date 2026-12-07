@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"flag"
 	"fmt"
 	"maps"
@@ -172,6 +173,17 @@ func checkSchemas(root string, want []string) error {
 	return nil
 }
 
+func hasWikiDir(root string) (bool, error) {
+	info, err := os.Stat(filepath.Join(root, "webui/wiki"))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return info.IsDir(), nil
+}
+
 func generate(root string, check bool) error {
 	names := providerNames()
 	providerTypes, err := renderTypes(names)
@@ -181,7 +193,14 @@ func generate(root string, check bool) error {
 	if err := updateFile(root, typePath, providerTypes, check); err != nil {
 		return err
 	}
+	hasWiki, err := hasWikiDir(root)
+	if err != nil {
+		return err
+	}
 	for _, path := range docPaths {
+		if !hasWiki && strings.HasPrefix(path, "webui/wiki/") {
+			continue
+		}
 		current, err := os.ReadFile(filepath.Join(root, path))
 		if err != nil {
 			return fmt.Errorf("read %s: %w", path, err)

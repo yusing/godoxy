@@ -7,7 +7,7 @@ definitions:
       name:
         type: string
       runtime:
-        $ref: '#/definitions/agent.ContainerRuntime'
+        $ref: "#/definitions/agent.ContainerRuntime"
       supports_tcp_stream:
         type: boolean
       supports_udp_stream:
@@ -52,7 +52,7 @@ definitions:
   Container:
     properties:
       agent:
-        $ref: '#/definitions/agentpool.Agent'
+        $ref: "#/definitions/agentpool.Agent"
       aliases:
         items:
           type: string
@@ -62,7 +62,7 @@ definitions:
       container_name:
         type: string
       docker_cfg:
-        $ref: '#/definitions/DockerProviderConfig'
+        $ref: "#/definitions/DockerProviderConfig"
       errors:
         type: string
       exclude:
@@ -73,9 +73,9 @@ definitions:
         - all
         type: string
       idlewatcher_config:
-        $ref: '#/definitions/IdlewatcherConfig'
+        $ref: "#/definitions/IdlewatcherConfig"
       image:
-        $ref: '#/definitions/ContainerImage'
+        $ref: "#/definitions/ContainerImage"
       is_explicit:
         type: boolean
       is_host_network_mode:
@@ -93,15 +93,15 @@ definitions:
       private_hostname:
         type: string
       private_ports:
-        $ref: '#/definitions/docker.PortMapping'
+        $ref: "#/definitions/docker.PortMapping"
       public_hostname:
         type: string
       public_ports:
-        $ref: '#/definitions/docker.PortMapping'
+        $ref: "#/definitions/docker.PortMapping"
       running:
         type: boolean
       state:
-        $ref: '#/definitions/container.ContainerState'
+        $ref: "#/definitions/container.ContainerState"
     type: object
   ContainerImage:
     properties:
@@ -128,7 +128,7 @@ definitions:
         type: string
       state:
         allOf:
-        - $ref: '#/definitions/ContainerState'
+        - $ref: "#/definitions/ContainerState"
         x-nullable: true
     type: object
   ContainerState:
@@ -142,10 +142,8 @@ definitions:
     - dead
     type: string
     x-enum-comments:
-      StateCreated: StateCreated indicates the container is created, but not (yet)
-        started.
-      StateDead: StateDead indicates that the container failed to be deleted. Containers
-        in this state are attempted to be cleaned up when the daemon restarts.
+      StateCreated: StateCreated indicates the container is created, but not (yet) started.
+      StateDead: StateDead indicates that the container failed to be deleted. Containers in this state are attempted to be cleaned up when the daemon restarts.
       StateExited: StateExited indicates that the container exited.
       StatePaused: StatePaused indicates that the container's current state is paused.
       StateRemoving: StateRemoving indicates that the container is being removed.
@@ -158,8 +156,7 @@ definitions:
     - StateRestarting indicates that the container is currently restarting.
     - StateRemoving indicates that the container is being removed.
     - StateExited indicates that the container exited.
-    - StateDead indicates that the container failed to be deleted. Containers in this
-      state are attempted to be cleaned up when the daemon restarts.
+    - StateDead indicates that the container failed to be deleted. Containers in this state are attempted to be cleaned up when the daemon restarts.
     x-enum-varnames:
     - StateCreated
     - StateRunning
@@ -182,39 +179,39 @@ definitions:
   ContainerStatsResponse:
     properties:
       blkio_stats:
-        $ref: '#/definitions/container.BlkioStats'
+        $ref: "#/definitions/container.BlkioStats"
       cpu_stats:
         allOf:
-        - $ref: '#/definitions/container.CPUStats'
+        - $ref: "#/definitions/container.CPUStats"
         description: Shared stats
       id:
         type: string
       memory_stats:
-        $ref: '#/definitions/container.MemoryStats'
+        $ref: "#/definitions/container.MemoryStats"
       name:
         type: string
       networks:
         additionalProperties:
-          $ref: '#/definitions/container.NetworkStats'
+          $ref: "#/definitions/container.NetworkStats"
         type: object
       num_procs:
         description: Windows specific stats, not populated on Linux.
         type: integer
       pids_stats:
         allOf:
-        - $ref: '#/definitions/container.PidsStats'
+        - $ref: "#/definitions/container.PidsStats"
         description: Linux specific stats, not populated on Windows.
       precpu_stats:
         allOf:
-        - $ref: '#/definitions/container.CPUStats'
-        description: '"Pre"="Previous"'
+        - $ref: "#/definitions/container.CPUStats"
+        description: "\"Pre\"=\"Previous\""
       preread:
         type: string
       read:
         description: Common stats
         type: string
       storage_stats:
-        $ref: '#/definitions/container.StorageStats'
+        $ref: "#/definitions/container.StorageStats"
     type: object
   ContainerStopMethod:
     enum:
@@ -229,7 +226,7 @@ definitions:
   DockerProviderConfig:
     properties:
       tls:
-        $ref: '#/definitions/DockerTLSConfig'
+        $ref: "#/definitions/DockerTLSConfig"
       url:
         type: string
     type: object
@@ -260,7 +257,7 @@ definitions:
         type: string
       data: {}
       level:
-        $ref: '#/definitions/events.Level'
+        $ref: "#/definitions/events.Level"
       timestamp:
         type: string
       uuid:
@@ -277,24 +274,23 @@ definitions:
     properties:
       acl:
         allOf:
-        - $ref: '#/definitions/ExplainACL'
+        - $ref: "#/definitions/ExplainACL"
         x-omitempty: true
       client_ip:
         description: ClientIP is the client address after real IP middlewares.
         type: string
       decided_by:
-        description: DecidedBy names the component or middleware step that stopped
-          evaluation.
+        description: DecidedBy names the component or middleware step that stopped evaluation.
         type: string
         x-omitempty: true
       decision:
-        $ref: '#/definitions/entrypoint.ExplainDecision'
+        $ref: "#/definitions/entrypoint.ExplainDecision"
       detail:
         type: string
         x-omitempty: true
       entrypoint:
         items:
-          $ref: '#/definitions/MiddlewareExplainStep'
+          $ref: "#/definitions/MiddlewareExplainStep"
         type: array
         x-omitempty: true
       notes:
@@ -308,7 +304,7 @@ definitions:
         x-omitempty: true
       route_middlewares:
         items:
-          $ref: '#/definitions/MiddlewareExplainStep'
+          $ref: "#/definitions/MiddlewareExplainStep"
         type: array
         x-omitempty: true
     type: object
@@ -386,11 +382,10 @@ definitions:
       path:
         type: string
       retries:
-        description: '<0: immediate, 0: default, >0: threshold'
+        description: "<0: immediate, 0: default, >0: threshold"
         type: integer
       silence:
-        description: daily local-time windows without down notifications; nil inherits
-          defaults, empty disables
+        description: daily local-time windows without down notifications; nil inherits defaults, empty disables
         items:
           type: string
         type: array
@@ -403,7 +398,7 @@ definitions:
   HealthExtra:
     properties:
       config:
-        $ref: '#/definitions/LoadBalancerConfig'
+        $ref: "#/definitions/LoadBalancerConfig"
       pool:
         additionalProperties: {}
         type: object
@@ -429,12 +424,12 @@ definitions:
   HealthJSON:
     properties:
       config:
-        $ref: '#/definitions/HealthCheckConfig'
+        $ref: "#/definitions/HealthCheckConfig"
       detail:
         type: string
       extra:
         allOf:
-        - $ref: '#/definitions/HealthExtra'
+        - $ref: "#/definitions/HealthExtra"
         x-nullable: true
       lastSeen:
         description: unix timestamp in seconds
@@ -448,7 +443,7 @@ definitions:
         description: unix timestamp in seconds
         type: integer
       status:
-        $ref: '#/definitions/HealthStatusString'
+        $ref: "#/definitions/HealthStatusString"
       uptime:
         description: uptime in seconds
         type: number
@@ -457,7 +452,7 @@ definitions:
     type: object
   HealthMap:
     additionalProperties:
-      $ref: '#/definitions/HealthInfoWithoutDetail'
+      $ref: "#/definitions/HealthInfoWithoutDetail"
     type: object
   HealthStatusString:
     enum:
@@ -479,7 +474,7 @@ definitions:
     properties:
       items:
         items:
-          $ref: '#/definitions/HomepageItem'
+          $ref: "#/definitions/HomepageItem"
         type: array
       name:
         type: string
@@ -516,7 +511,7 @@ definitions:
         type: string
       proxmox:
         allOf:
-        - $ref: '#/definitions/HomepageProxmoxContainer'
+        - $ref: "#/definitions/HomepageProxmoxContainer"
         x-nullable: true
       show:
         type: boolean
@@ -527,11 +522,11 @@ definitions:
         type: string
       widget_config:
         allOf:
-        - $ref: '#/definitions/widgets.Config'
+        - $ref: "#/definitions/widgets.Config"
         x-nullable: true
       widgets:
         items:
-          $ref: '#/definitions/HomepageItemWidget'
+          $ref: "#/definitions/HomepageItemWidget"
         type: array
     type: object
   HomepageItemConfig:
@@ -553,7 +548,7 @@ definitions:
         type: string
       widget_config:
         allOf:
-        - $ref: '#/definitions/widgets.Config'
+        - $ref: "#/definitions/widgets.Config"
         x-nullable: true
     type: object
   HomepageItemWidget:
@@ -596,7 +591,7 @@ definitions:
   HomepageOverrideItemParams:
     properties:
       value:
-        $ref: '#/definitions/HomepageItemConfig'
+        $ref: "#/definitions/HomepageItemConfig"
       which:
         type: string
     type: object
@@ -620,7 +615,7 @@ definitions:
     properties:
       value:
         additionalProperties:
-          $ref: '#/definitions/HomepageItemConfig'
+          $ref: "#/definitions/HomepageItemConfig"
         type: object
     type: object
   HomepageProxmoxContainer:
@@ -653,7 +648,7 @@ definitions:
       SVG:
         type: boolean
       Source:
-        $ref: '#/definitions/icons.Source'
+        $ref: "#/definitions/icons.Source"
       WebP:
         type: boolean
     type: object
@@ -664,37 +659,34 @@ definitions:
           type: string
         type: array
       docker:
-        $ref: '#/definitions/IdlewatcherDockerConfig'
+        $ref: "#/definitions/IdlewatcherDockerConfig"
       idle_timeout:
         allOf:
-        - $ref: '#/definitions/time.Duration'
-        description: |-
-          0: no idle watcher.
-          Positive: idle watcher with idle timeout.
-          Negative: idle watcher as a dependency.
+        - $ref: "#/definitions/time.Duration"
+        description: "0: no idle watcher.\nPositive: idle watcher with idle timeout.\nNegative: idle watcher as a dependency."
       no_loading_page:
         type: boolean
       notify:
         allOf:
-        - $ref: '#/definitions/IdlewatcherNotifyConfig'
+        - $ref: "#/definitions/IdlewatcherNotifyConfig"
         description: |-
           Notify opts this route into sleep/wake notifications. It lives on the
           base so it survives the config copy done on reload in
           idlewatcher.NewWatcher.
         x-omitempty: true
       proxmox:
-        $ref: '#/definitions/IdlewatcherProxmoxNodeConfig'
+        $ref: "#/definitions/IdlewatcherProxmoxNodeConfig"
       start_endpoint:
         description: Optional path that must be hit to start container
         type: string
       stop_method:
-        $ref: '#/definitions/ContainerStopMethod'
+        $ref: "#/definitions/ContainerStopMethod"
       stop_signal:
         type: string
       stop_timeout:
-        $ref: '#/definitions/time.Duration'
+        $ref: "#/definitions/time.Duration"
       wake_timeout:
-        $ref: '#/definitions/time.Duration'
+        $ref: "#/definitions/time.Duration"
     type: object
   IdlewatcherDockerConfig:
     properties:
@@ -703,7 +695,7 @@ definitions:
       container_name:
         type: string
       docker_cfg:
-        $ref: '#/definitions/DockerProviderConfig'
+        $ref: "#/definitions/DockerProviderConfig"
     required:
     - container_id
     - container_name
@@ -747,14 +739,14 @@ definitions:
       link:
         type: string
       mode:
-        $ref: '#/definitions/LoadBalancerMode'
+        $ref: "#/definitions/LoadBalancerMode"
       options:
         additionalProperties: {}
         type: object
       sticky:
         type: boolean
       sticky_max_age:
-        $ref: '#/definitions/time.Duration'
+        $ref: "#/definitions/time.Duration"
       weight:
         type: integer
     type: object
@@ -776,7 +768,7 @@ definitions:
         type: boolean
       values:
         items:
-          $ref: '#/definitions/CIDR'
+          $ref: "#/definitions/CIDR"
         type: array
     type: object
   LogFilter-HTTPHeader:
@@ -785,7 +777,7 @@ definitions:
         type: boolean
       values:
         items:
-          $ref: '#/definitions/HTTPHeader'
+          $ref: "#/definitions/HTTPHeader"
         type: array
     type: object
   LogFilter-HTTPMethod:
@@ -812,19 +804,19 @@ definitions:
         type: boolean
       values:
         items:
-          $ref: '#/definitions/StatusCodeRange'
+          $ref: "#/definitions/StatusCodeRange"
         type: array
     type: object
   LogRetention:
     properties:
       days:
-        minimum: 0
+        minimum: 0.0
         type: integer
       keep_size:
-        minimum: 0
+        minimum: 0.0
         type: integer
       last:
-        minimum: 0
+        minimum: 0.0
         type: integer
     type: object
   MetricsPeriod:
@@ -844,8 +836,7 @@ definitions:
   MiddlewareExplainStep:
     properties:
       client_ip:
-        description: ClientIP is set when this step changed the client IP (real IP
-          middlewares).
+        description: ClientIP is set when this step changed the client IP (real IP middlewares).
         type: string
         x-omitempty: true
       detail:
@@ -855,7 +846,7 @@ definitions:
         description: Middleware is the configured name, e.g. "entrypoint[2]" or "cidrWhitelist".
         type: string
       result:
-        $ref: '#/definitions/middleware.ExplainResult'
+        $ref: "#/definitions/middleware.ExplainResult"
       type:
         description: Type is the middleware implementation, e.g. "cidrWhitelist".
         type: string
@@ -873,7 +864,7 @@ definitions:
         type: string
       cookies:
         items:
-          $ref: '#/definitions/MockCookie'
+          $ref: "#/definitions/MockCookie"
         type: array
       headers:
         additionalProperties:
@@ -913,7 +904,7 @@ definitions:
     properties:
       container_runtime:
         allOf:
-        - $ref: '#/definitions/agent.ContainerRuntime'
+        - $ref: "#/definitions/agent.ContainerRuntime"
         default: docker
         enum:
         - docker
@@ -925,8 +916,8 @@ definitions:
       nightly:
         type: boolean
       port:
-        maximum: 65535
-        minimum: 1
+        maximum: 65535.0
+        minimum: 1.0
         type: integer
       type:
         enum:
@@ -942,9 +933,9 @@ definitions:
   NewAgentResponse:
     properties:
       ca:
-        $ref: '#/definitions/PEMPairResponse'
+        $ref: "#/definitions/PEMPairResponse"
       client:
-        $ref: '#/definitions/PEMPairResponse'
+        $ref: "#/definitions/PEMPairResponse"
       compose:
         type: string
     type: object
@@ -971,9 +962,9 @@ definitions:
   PlaygroundRequest:
     properties:
       mockRequest:
-        $ref: '#/definitions/MockRequest'
+        $ref: "#/definitions/MockRequest"
       mockResponse:
-        $ref: '#/definitions/MockResponse'
+        $ref: "#/definitions/MockResponse"
       rules:
         type: string
     required:
@@ -984,16 +975,16 @@ definitions:
       executionError:
         description: we need the structured error, not the plain string
       finalRequest:
-        $ref: '#/definitions/FinalRequest'
+        $ref: "#/definitions/FinalRequest"
       finalResponse:
-        $ref: '#/definitions/FinalResponse'
+        $ref: "#/definitions/FinalResponse"
       matchedRules:
         items:
           type: string
         type: array
       parsedRules:
         items:
-          $ref: '#/definitions/ParsedRule'
+          $ref: "#/definitions/ParsedRule"
         type: array
       upstreamCalled:
         type: boolean
@@ -1008,13 +999,13 @@ definitions:
   ProviderStats:
     properties:
       reverse_proxies:
-        $ref: '#/definitions/RouteStats'
+        $ref: "#/definitions/RouteStats"
       streams:
-        $ref: '#/definitions/RouteStats'
+        $ref: "#/definitions/RouteStats"
       total:
         type: integer
       type:
-        $ref: '#/definitions/ProviderType'
+        $ref: "#/definitions/ProviderType"
     type: object
   ProviderType:
     enum:
@@ -1039,8 +1030,7 @@ definitions:
           type: string
         type: array
       vmid:
-        description: 'unset: auto discover; explicit 0: node-level route; >0: lxc/qemu
-          resource route'
+        description: "unset: auto discover; explicit 0: node-level route; >0: lxc/qemu resource route"
         type: integer
       vmname:
         type: string
@@ -1049,21 +1039,21 @@ definitions:
     properties:
       providers:
         additionalProperties:
-          $ref: '#/definitions/ProviderStats'
+          $ref: "#/definitions/ProviderStats"
         type: object
       reverse_proxies:
-        $ref: '#/definitions/RouteStats'
+        $ref: "#/definitions/RouteStats"
       streams:
-        $ref: '#/definitions/RouteStats'
+        $ref: "#/definitions/RouteStats"
       total:
         type: integer
     type: object
   RequestLoggerConfig:
     properties:
       fields:
-        $ref: '#/definitions/accesslog.Fields'
+        $ref: "#/definitions/accesslog.Fields"
       filters:
-        $ref: '#/definitions/accesslog.Filters'
+        $ref: "#/definitions/accesslog.Filters"
       format:
         enum:
         - common
@@ -1073,7 +1063,7 @@ definitions:
       path:
         type: string
       retention:
-        $ref: '#/definitions/LogRetention'
+        $ref: "#/definitions/LogRetention"
       rotate_interval:
         type: integer
       stdout:
@@ -1083,29 +1073,19 @@ definitions:
     properties:
       access_log:
         allOf:
-        - $ref: '#/definitions/RequestLoggerConfig'
+        - $ref: "#/definitions/RequestLoggerConfig"
         x-nullable: true
       agent:
         type: string
       alias:
-        description: |-
-          Alias is route lookup key.
-
-          Supported HTTP host-match forms:
-            - short alias: "app"
-            - FQDN alias: "app.example.com"
-            - leading-label wildcard alias: "*.example.com"
-
-          Wildcard aliases match exactly one leftmost label and are checked only
-          after normal exact/domain lookup misses, preserving the fast path for
-          exact routes.
+        description: "Alias is route lookup key.\n\nSupported HTTP host-match forms:\n  - short alias: \"app\"\n  - FQDN alias: \"app.example.com\"\n  - leading-label wildcard alias: \"*.example.com\"\n\nWildcard aliases match exactly one leftmost label and are checked only\nafter normal exact/domain lookup misses, preserving the fast path for\nexact routes."
         type: string
       bind:
         type: string
         x-nullable: true
       container:
         allOf:
-        - $ref: '#/definitions/Container'
+        - $ref: "#/definitions/Container"
         description: Docker only
         x-nullable: true
       disable_compression:
@@ -1118,31 +1098,30 @@ definitions:
         x-nullable: true
       health:
         allOf:
-        - $ref: '#/definitions/HealthJSON'
+        - $ref: "#/definitions/HealthJSON"
         description: for swagger
       healthcheck:
         allOf:
-        - $ref: '#/definitions/HealthCheckConfig'
+        - $ref: "#/definitions/HealthCheckConfig"
         description: null on load-balancer routes
         x-nullable: true
       homepage:
-        $ref: '#/definitions/HomepageItemConfig'
+        $ref: "#/definitions/HomepageItemConfig"
       host:
         type: string
       idlewatcher:
         allOf:
-        - $ref: '#/definitions/IdlewatcherConfig'
+        - $ref: "#/definitions/IdlewatcherConfig"
         x-nullable: true
       inbound_mtls_profile:
-        description: 'HTTP-based routes only: must match a configured inbound_mtls_profiles
-          entry and is ignored when entrypoint.inbound_mtls_profile is set'
+        description: "HTTP-based routes only: must match a configured inbound_mtls_profiles entry and is ignored when entrypoint.inbound_mtls_profile is set"
         type: string
       index:
         description: Index file to serve for single-page app mode
         type: string
       load_balance:
         allOf:
-        - $ref: '#/definitions/LoadBalancerConfig'
+        - $ref: "#/definitions/LoadBalancerConfig"
         x-nullable: true
       lurl:
         type: string
@@ -1151,25 +1130,25 @@ definitions:
         type: integer
       middlewares:
         additionalProperties:
-          $ref: '#/definitions/types.LabelMap'
+          $ref: "#/definitions/types.LabelMap"
         type: object
         x-nullable: true
       no_tls_verify:
         type: boolean
       port:
-        $ref: '#/definitions/Port'
+        $ref: "#/definitions/Port"
       provider:
         description: for backward compatibility
         type: string
         x-nullable: true
       proxmox:
         allOf:
-        - $ref: '#/definitions/ProxmoxNodeConfig'
+        - $ref: "#/definitions/ProxmoxNodeConfig"
         x-nullable: true
       purl:
         type: string
       relay_proxy_protocol_header:
-        description: 'TCP only: relay PROXY protocol header to the destination'
+        description: "TCP only: relay PROXY protocol header to the destination"
         type: boolean
       response_header_timeout:
         type: integer
@@ -1180,7 +1159,7 @@ definitions:
         x-nullable: true
       rules:
         items:
-          $ref: '#/definitions/rules.Rule'
+          $ref: "#/definitions/rules.Rule"
         type: array
         x-nullable: true
       scheme:
@@ -1193,7 +1172,7 @@ definitions:
         - fileserver
         type: string
       spa:
-        description: 'Single-page app mode: serves index for non-existent paths'
+        description: "Single-page app mode: serves index for non-existent paths"
         type: boolean
       ssl_certificate:
         description: Path to client certificate
@@ -1213,8 +1192,7 @@ definitions:
         description: Path to trusted CA certificates
         type: string
       tls_termination:
-        description: 'TCP only: terminate inbound TLS on the shared HTTPS listener
-          before proxying plaintext to the destination'
+        description: "TCP only: terminate inbound TLS on the shared HTTPS listener before proxying plaintext to the destination"
         type: boolean
     type: object
   RouteProvider:
@@ -1258,7 +1236,7 @@ definitions:
     properties:
       statuses:
         additionalProperties:
-          $ref: '#/definitions/HealthInfoWithoutDetail'
+          $ref: "#/definitions/HealthInfoWithoutDetail"
         type: object
       timestamp:
         type: integer
@@ -1283,7 +1261,7 @@ definitions:
         type: number
       statuses:
         items:
-          $ref: '#/definitions/RouteStatus'
+          $ref: "#/definitions/RouteStatus"
         type: array
       uptime:
         type: number
@@ -1292,29 +1270,19 @@ definitions:
     properties:
       access_log:
         allOf:
-        - $ref: '#/definitions/RequestLoggerConfig'
+        - $ref: "#/definitions/RequestLoggerConfig"
         x-nullable: true
       agent:
         type: string
       alias:
-        description: |-
-          Alias is route lookup key.
-
-          Supported HTTP host-match forms:
-            - short alias: "app"
-            - FQDN alias: "app.example.com"
-            - leading-label wildcard alias: "*.example.com"
-
-          Wildcard aliases match exactly one leftmost label and are checked only
-          after normal exact/domain lookup misses, preserving the fast path for
-          exact routes.
+        description: "Alias is route lookup key.\n\nSupported HTTP host-match forms:\n  - short alias: \"app\"\n  - FQDN alias: \"app.example.com\"\n  - leading-label wildcard alias: \"*.example.com\"\n\nWildcard aliases match exactly one leftmost label and are checked only\nafter normal exact/domain lookup misses, preserving the fast path for\nexact routes."
         type: string
       bind:
         type: string
         x-nullable: true
       container:
         allOf:
-        - $ref: '#/definitions/Container'
+        - $ref: "#/definitions/Container"
         description: Docker only
         x-nullable: true
       disable_compression:
@@ -1327,31 +1295,30 @@ definitions:
         x-nullable: true
       health:
         allOf:
-        - $ref: '#/definitions/HealthJSON'
+        - $ref: "#/definitions/HealthJSON"
         description: for swagger
       healthcheck:
         allOf:
-        - $ref: '#/definitions/HealthCheckConfig'
+        - $ref: "#/definitions/HealthCheckConfig"
         description: null on load-balancer routes
         x-nullable: true
       homepage:
-        $ref: '#/definitions/HomepageItemConfig'
+        $ref: "#/definitions/HomepageItemConfig"
       host:
         type: string
       idlewatcher:
         allOf:
-        - $ref: '#/definitions/IdlewatcherConfig'
+        - $ref: "#/definitions/IdlewatcherConfig"
         x-nullable: true
       inbound_mtls_profile:
-        description: 'HTTP-based routes only: must match a configured inbound_mtls_profiles
-          entry and is ignored when entrypoint.inbound_mtls_profile is set'
+        description: "HTTP-based routes only: must match a configured inbound_mtls_profiles entry and is ignored when entrypoint.inbound_mtls_profile is set"
         type: string
       index:
         description: Index file to serve for single-page app mode
         type: string
       load_balance:
         allOf:
-        - $ref: '#/definitions/LoadBalancerConfig'
+        - $ref: "#/definitions/LoadBalancerConfig"
         x-nullable: true
       lurl:
         type: string
@@ -1360,20 +1327,20 @@ definitions:
         type: integer
       middlewares:
         additionalProperties:
-          $ref: '#/definitions/types.LabelMap'
+          $ref: "#/definitions/types.LabelMap"
         type: object
         x-nullable: true
       no_tls_verify:
         type: boolean
       port:
-        $ref: '#/definitions/Port'
+        $ref: "#/definitions/Port"
       provider:
         description: for backward compatibility
         type: string
         x-nullable: true
       proxmox:
         allOf:
-        - $ref: '#/definitions/ProxmoxNodeConfig'
+        - $ref: "#/definitions/ProxmoxNodeConfig"
         x-nullable: true
       public_urls:
         description: Public HTTP URLs derived from runtime domains and listeners
@@ -1384,7 +1351,7 @@ definitions:
       purl:
         type: string
       relay_proxy_protocol_header:
-        description: 'TCP only: relay PROXY protocol header to the destination'
+        description: "TCP only: relay PROXY protocol header to the destination"
         type: boolean
       response_header_timeout:
         type: integer
@@ -1395,7 +1362,7 @@ definitions:
         x-nullable: true
       rules:
         items:
-          $ref: '#/definitions/rules.Rule'
+          $ref: "#/definitions/rules.Rule"
         type: array
         x-nullable: true
       scheme:
@@ -1408,7 +1375,7 @@ definitions:
         - fileserver
         type: string
       spa:
-        description: 'Single-page app mode: serves index for non-existent paths'
+        description: "Single-page app mode: serves index for non-existent paths"
         type: boolean
       ssl_certificate:
         description: Path to client certificate
@@ -1428,14 +1395,13 @@ definitions:
         description: Path to trusted CA certificates
         type: string
       tls_termination:
-        description: 'TCP only: terminate inbound TLS on the shared HTTPS listener
-          before proxying plaintext to the destination'
+        description: "TCP only: terminate inbound TLS on the shared HTTPS listener before proxying plaintext to the destination"
         type: boolean
     type: object
   ServerInfo:
     properties:
       containers:
-        $ref: '#/definitions/ContainerStats'
+        $ref: "#/definitions/ContainerStats"
       images:
         type: integer
       memory:
@@ -1450,9 +1416,9 @@ definitions:
   StatsResponse:
     properties:
       proxies:
-        $ref: '#/definitions/ProxyStats'
+        $ref: "#/definitions/ProxyStats"
       runtime:
-        $ref: '#/definitions/config.RuntimeSnapshot'
+        $ref: "#/definitions/config.RuntimeSnapshot"
       uptime:
         type: integer
     type: object
@@ -1478,27 +1444,27 @@ definitions:
         type: number
       disks:
         additionalProperties:
-          $ref: '#/definitions/disk.UsageStat'
+          $ref: "#/definitions/disk.UsageStat"
         description: disk usage by partition
         type: object
       disks_io:
         additionalProperties:
-          $ref: '#/definitions/disk.IOCountersStat'
+          $ref: "#/definitions/disk.IOCountersStat"
         description: disk IO by device
         type: object
       gpus:
         items:
-          $ref: '#/definitions/GPUStat'
+          $ref: "#/definitions/GPUStat"
         type: array
         x-omitempty: true
       memory:
-        $ref: '#/definitions/mem.VirtualMemoryStat'
+        $ref: "#/definitions/mem.VirtualMemoryStat"
       network:
-        $ref: '#/definitions/net.IOCountersStat'
+        $ref: "#/definitions/net.IOCountersStat"
       sensors:
         description: sensor temperature by key
         items:
-          $ref: '#/definitions/sensors.TemperatureStat'
+          $ref: "#/definitions/sensors.TemperatureStat"
         type: array
       timestamp:
         type: integer
@@ -1543,7 +1509,7 @@ definitions:
     properties:
       data:
         items:
-          $ref: '#/definitions/RouteUptimeAggregate'
+          $ref: "#/definitions/RouteUptimeAggregate"
         type: array
       total:
         type: integer
@@ -1554,21 +1520,21 @@ definitions:
         type: boolean
         x-omitempty: true
       ca:
-        $ref: '#/definitions/PEMPairResponse'
+        $ref: "#/definitions/PEMPairResponse"
       client:
-        $ref: '#/definitions/PEMPairResponse'
+        $ref: "#/definitions/PEMPairResponse"
       container_runtime:
-        $ref: '#/definitions/agent.ContainerRuntime'
+        $ref: "#/definitions/agent.ContainerRuntime"
       host:
         type: string
     type: object
   VerifyNewAgentResponse:
     properties:
       activation:
-        $ref: '#/definitions/routing.ProviderActivation'
+        $ref: "#/definitions/routing.ProviderActivation"
       agents:
         items:
-          $ref: '#/definitions/Agent'
+          $ref: "#/definitions/Agent"
         type: array
       message:
         type: string
@@ -1577,11 +1543,11 @@ definitions:
     properties:
       config:
         additionalProperties:
-          $ref: '#/definitions/accesslog.FieldMode'
+          $ref: "#/definitions/accesslog.FieldMode"
         type: object
       default:
         allOf:
-        - $ref: '#/definitions/accesslog.FieldMode'
+        - $ref: "#/definitions/accesslog.FieldMode"
         enum:
         - keep
         - drop
@@ -1600,26 +1566,26 @@ definitions:
   accesslog.Fields:
     properties:
       cookies:
-        $ref: '#/definitions/accesslog.FieldConfig'
+        $ref: "#/definitions/accesslog.FieldConfig"
       headers:
-        $ref: '#/definitions/accesslog.FieldConfig'
+        $ref: "#/definitions/accesslog.FieldConfig"
       query:
-        $ref: '#/definitions/accesslog.FieldConfig'
+        $ref: "#/definitions/accesslog.FieldConfig"
     type: object
   accesslog.Filters:
     properties:
       cidr:
-        $ref: '#/definitions/LogFilter-CIDR'
+        $ref: "#/definitions/LogFilter-CIDR"
       headers:
         allOf:
-        - $ref: '#/definitions/LogFilter-HTTPHeader'
+        - $ref: "#/definitions/LogFilter-HTTPHeader"
         description: header exists or header == value
       host:
-        $ref: '#/definitions/LogFilter-Host'
+        $ref: "#/definitions/LogFilter-Host"
       method:
-        $ref: '#/definitions/LogFilter-HTTPMethod'
+        $ref: "#/definitions/LogFilter-HTTPMethod"
       status_codes:
-        $ref: '#/definitions/LogFilter-StatusCodeRange'
+        $ref: "#/definitions/LogFilter-StatusCodeRange"
     type: object
   agent.ContainerRuntime:
     enum:
@@ -1636,7 +1602,7 @@ definitions:
       name:
         type: string
       runtime:
-        $ref: '#/definitions/agent.ContainerRuntime'
+        $ref: "#/definitions/agent.ContainerRuntime"
       supports_tcp_stream:
         type: boolean
       supports_udp_stream:
@@ -1654,28 +1620,18 @@ definitions:
   config.APIActivationReport:
     properties:
       local:
-        $ref: '#/definitions/config.ComponentActivation'
+        $ref: "#/definitions/config.ComponentActivation"
       main:
-        $ref: '#/definitions/config.ComponentActivation'
+        $ref: "#/definitions/config.ComponentActivation"
     type: object
-  config.ActivationHealth:
-    enum:
-    - healthy
-    - degraded
-    - failed
-    type: string
-    x-enum-varnames:
-    - ActivationHealthy
-    - ActivationDegraded
-    - ActivationFailed
   config.ActivationReport:
     properties:
       api:
-        $ref: '#/definitions/config.APIActivationReport'
+        $ref: "#/definitions/config.APIActivationReport"
       metrics:
-        $ref: '#/definitions/config.ComponentActivation'
+        $ref: "#/definitions/config.ComponentActivation"
       providers:
-        $ref: '#/definitions/routing.ProviderActivationReport'
+        $ref: "#/definitions/routing.ProviderActivationReport"
     type: object
   config.ComponentActivation:
     properties:
@@ -1691,17 +1647,12 @@ definitions:
   config.RuntimeSnapshot:
     properties:
       activation:
-        $ref: '#/definitions/config.ActivationReport'
-      health:
-        allOf:
-        - $ref: '#/definitions/config.ActivationHealth'
-        x-omitempty: true
+        $ref: "#/definitions/config.ActivationReport"
       status:
-        $ref: '#/definitions/config.RuntimeStatus'
+        $ref: "#/definitions/config.RuntimeStatus"
     type: object
   config.RuntimeStatus:
     enum:
-    - preparing
     - activating
     - healthy
     - degraded
@@ -1709,7 +1660,6 @@ definitions:
     - stopping
     type: string
     x-enum-varnames:
-    - RuntimePreparing
     - RuntimeActivating
     - RuntimeHealthy
     - RuntimeDegraded
@@ -1719,7 +1669,7 @@ definitions:
     properties:
       access_log:
         allOf:
-        - $ref: '#/definitions/RequestLoggerConfig'
+        - $ref: "#/definitions/RequestLoggerConfig"
         x-nullable: true
       aliases:
         items:
@@ -1731,12 +1681,12 @@ definitions:
         type: string
       middlewares:
         additionalProperties:
-          $ref: '#/definitions/types.LabelMap'
+          $ref: "#/definitions/types.LabelMap"
         type: object
         x-nullable: true
       rules:
         items:
-          $ref: '#/definitions/rules.Rule'
+          $ref: "#/definitions/rules.Rule"
         type: array
         x-nullable: true
     type: object
@@ -1755,43 +1705,43 @@ definitions:
     properties:
       io_merged_recursive:
         items:
-          $ref: '#/definitions/container.BlkioStatEntry'
+          $ref: "#/definitions/container.BlkioStatEntry"
         type: array
       io_queue_recursive:
         items:
-          $ref: '#/definitions/container.BlkioStatEntry'
+          $ref: "#/definitions/container.BlkioStatEntry"
         type: array
       io_service_bytes_recursive:
         description: number of bytes transferred to and from the block device
         items:
-          $ref: '#/definitions/container.BlkioStatEntry'
+          $ref: "#/definitions/container.BlkioStatEntry"
         type: array
       io_service_time_recursive:
         items:
-          $ref: '#/definitions/container.BlkioStatEntry'
+          $ref: "#/definitions/container.BlkioStatEntry"
         type: array
       io_serviced_recursive:
         items:
-          $ref: '#/definitions/container.BlkioStatEntry'
+          $ref: "#/definitions/container.BlkioStatEntry"
         type: array
       io_time_recursive:
         items:
-          $ref: '#/definitions/container.BlkioStatEntry'
+          $ref: "#/definitions/container.BlkioStatEntry"
         type: array
       io_wait_time_recursive:
         items:
-          $ref: '#/definitions/container.BlkioStatEntry'
+          $ref: "#/definitions/container.BlkioStatEntry"
         type: array
       sectors_recursive:
         items:
-          $ref: '#/definitions/container.BlkioStatEntry'
+          $ref: "#/definitions/container.BlkioStatEntry"
         type: array
     type: object
   container.CPUStats:
     properties:
       cpu_usage:
         allOf:
-        - $ref: '#/definitions/container.CPUUsage'
+        - $ref: "#/definitions/container.CPUUsage"
         description: CPU Usage. Linux and Windows.
       online_cpus:
         description: Online CPUs. Linux only.
@@ -1801,37 +1751,24 @@ definitions:
         type: integer
       throttling_data:
         allOf:
-        - $ref: '#/definitions/container.ThrottlingData'
+        - $ref: "#/definitions/container.ThrottlingData"
         description: Throttling Data. Linux only.
     type: object
   container.CPUUsage:
     properties:
       percpu_usage:
-        description: |-
-          Total CPU time consumed per core (Linux). Not used on Windows.
-          Units: nanoseconds.
+        description: "Total CPU time consumed per core (Linux). Not used on Windows.\nUnits: nanoseconds."
         items:
           type: integer
         type: array
       total_usage:
-        description: |-
-          Total CPU time consumed.
-          Units: nanoseconds (Linux)
-          Units: 100's of nanoseconds (Windows)
+        description: "Total CPU time consumed.\nUnits: nanoseconds (Linux)\nUnits: 100's of nanoseconds (Windows)"
         type: integer
       usage_in_kernelmode:
-        description: |-
-          Time spent by tasks of the cgroup in kernel mode (Linux).
-          Time spent by all container processes in kernel mode (Windows).
-          Units: nanoseconds (Linux).
-          Units: 100's of nanoseconds (Windows). Not populated for Hyper-V Containers.
+        description: "Time spent by tasks of the cgroup in kernel mode (Linux).\nTime spent by all container processes in kernel mode (Windows).\nUnits: nanoseconds (Linux).\nUnits: 100's of nanoseconds (Windows). Not populated for Hyper-V Containers."
         type: integer
       usage_in_usermode:
-        description: |-
-          Time spent by tasks of the cgroup in user mode (Linux).
-          Time spent by all container processes in user mode (Windows).
-          Units: nanoseconds (Linux).
-          Units: 100's of nanoseconds (Windows). Not populated for Hyper-V Containers
+        description: "Time spent by tasks of the cgroup in user mode (Linux).\nTime spent by all container processes in user mode (Windows).\nUnits: nanoseconds (Linux).\nUnits: 100's of nanoseconds (Windows). Not populated for Hyper-V Containers"
         type: integer
     type: object
   container.ContainerState:
@@ -1845,10 +1782,8 @@ definitions:
     - dead
     type: string
     x-enum-comments:
-      StateCreated: StateCreated indicates the container is created, but not (yet)
-        started.
-      StateDead: StateDead indicates that the container failed to be deleted. Containers
-        in this state are attempted to be cleaned up when the daemon restarts.
+      StateCreated: StateCreated indicates the container is created, but not (yet) started.
+      StateDead: StateDead indicates that the container failed to be deleted. Containers in this state are attempted to be cleaned up when the daemon restarts.
       StateExited: StateExited indicates that the container exited.
       StatePaused: StatePaused indicates that the container's current state is paused.
       StateRemoving: StateRemoving indicates that the container is being removed.
@@ -1861,8 +1796,7 @@ definitions:
     - StateRestarting indicates that the container is currently restarting.
     - StateRemoving indicates that the container is being removed.
     - StateExited indicates that the container exited.
-    - StateDead indicates that the container failed to be deleted. Containers in this
-      state are attempted to be cleaned up when the daemon restarts.
+    - StateDead indicates that the container failed to be deleted. Containers in this state are attempted to be cleaned up when the daemon restarts.
     x-enum-varnames:
     - StateCreated
     - StateRunning
@@ -1894,9 +1828,7 @@ definitions:
         additionalProperties:
           format: int64
           type: integer
-        description: |-
-          TODO(vishh): Export these as stronger types.
-          all the stats exported via memory.stat.
+        description: "TODO(vishh): Export these as stronger types.\nall the stats exported via memory.stat."
         type: object
       usage:
         description: current res_counter usage for memory
@@ -1956,17 +1888,13 @@ definitions:
         description: Host IP address that the container's port is mapped to
         type: string
       PrivatePort:
-        description: |-
-          Port on the container
-          Required: true
+        description: "Port on the container\nRequired: true"
         type: integer
       PublicPort:
         description: Port exposed on the host
         type: integer
       Type:
-        description: |-
-          type
-          Required: true
+        description: "type\nRequired: true"
         type: string
     type: object
   container.StorageStats:
@@ -2030,7 +1958,7 @@ definitions:
     type: object
   docker.PortMapping:
     additionalProperties:
-      $ref: '#/definitions/container.Port'
+      $ref: "#/definitions/container.Port"
     type: object
   dockerapi.RestartRequest:
     properties:
@@ -2043,15 +1971,7 @@ definitions:
           timeout expires. If not value is set, the default (SIGTERM) is used.
         type: string
       timeout:
-        description: |-
-          Timeout (optional) is the timeout (in seconds) to wait for the container
-          to stop gracefully before forcibly terminating it with SIGKILL.
-
-          - Use nil to use the default timeout (10 seconds).
-          - Use '-1' to wait indefinitely.
-          - Use '0' to not wait for the container to exit gracefully, and
-            immediately proceeds to forcibly terminating the container.
-          - Other positive values are used as timeout (in seconds).
+        description: "Timeout (optional) is the timeout (in seconds) to wait for the container\nto stop gracefully before forcibly terminating it with SIGKILL.\n\n- Use nil to use the default timeout (10 seconds).\n- Use '-1' to wait indefinitely.\n- Use '0' to not wait for the container to exit gracefully, and\n  immediately proceeds to forcibly terminating the container.\n- Other positive values are used as timeout (in seconds)."
         type: integer
     required:
     - id
@@ -2078,15 +1998,7 @@ definitions:
           timeout expires. If not value is set, the default (SIGTERM) is used.
         type: string
       timeout:
-        description: |-
-          Timeout (optional) is the timeout (in seconds) to wait for the container
-          to stop gracefully before forcibly terminating it with SIGKILL.
-
-          - Use nil to use the default timeout (10 seconds).
-          - Use '-1' to wait indefinitely.
-          - Use '0' to not wait for the container to exit gracefully, and
-            immediately proceeds to forcibly terminating the container.
-          - Other positive values are used as timeout (in seconds).
+        description: "Timeout (optional) is the timeout (in seconds) to wait for the container\nto stop gracefully before forcibly terminating it with SIGKILL.\n\n- Use nil to use the default timeout (10 seconds).\n- Use '-1' to wait indefinitely.\n- Use '0' to not wait for the container to exit gracefully, and\n  immediately proceeds to forcibly terminating the container.\n- Other positive values are used as timeout (in seconds)."
         type: integer
     required:
     - id
@@ -2128,9 +2040,9 @@ definitions:
   icons.Source:
     enum:
     - https://
-    - '@target'
-    - '@walkxcode'
-    - '@selfhst'
+    - "@target"
+    - "@walkxcode"
+    - "@selfhst"
     type: string
     x-enum-varnames:
     - SourceAbsolute
@@ -2142,7 +2054,7 @@ definitions:
       available:
         description: |-
           RAM available for programs to allocate
-
+          
           This value is computed from the kernel specific values.
         type: integer
       total:
@@ -2151,13 +2063,13 @@ definitions:
       used:
         description: |-
           RAM used by programs
-
+          
           This value is computed from the kernel specific values.
         type: integer
       used_percent:
         description: |-
           Percentage of RAM used by programs
-
+          
           This value is computed from the kernel specific values.
         type: number
     type: object
@@ -2200,11 +2112,11 @@ definitions:
         type: string
       kernel_version:
         type: string
-      load_avg_5m:
-        type: string
       load_avg_15m:
         type: string
       load_avg_1m:
+        type: string
+      load_avg_5m:
         type: string
       mem_pct:
         type: string
@@ -2226,7 +2138,7 @@ definitions:
   routeApi.RoutesByProvider:
     additionalProperties:
       items:
-        $ref: '#/definitions/Route'
+        $ref: "#/definitions/Route"
       type: array
     type: object
   routing.ProviderActivation:
@@ -2241,7 +2153,7 @@ definitions:
         type: boolean
       failed_routes:
         items:
-          $ref: '#/definitions/routing.RouteActivationIssue'
+          $ref: "#/definitions/routing.RouteActivationIssue"
         type: array
         x-omitempty: true
       infrastructure_error:
@@ -2265,7 +2177,7 @@ definitions:
         type: integer
       providers:
         items:
-          $ref: '#/definitions/routing.ProviderActivation'
+          $ref: "#/definitions/routing.ProviderActivation"
         type: array
       ready_providers:
         type: integer
@@ -2298,14 +2210,14 @@ definitions:
     type: object
   time.Duration:
     enum:
-    - -9223372036854775808
-    - 9223372036854775807
-    - 1
-    - 1000
-    - 1000000
-    - 1000000000
-    - 60000000000
-    - 3600000000000
+    - -9.223372036854776e+18
+    - 9.223372036854776e+18
+    - 1.0
+    - 1000.0
+    - 1e+06
+    - 1e+09
+    - 6e+10
+    - 3.6e+12
     format: int64
     type: integer
     x-enum-varnames:
@@ -2354,30 +2266,30 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/NewAgentRequest'
+          $ref: "#/definitions/NewAgentRequest"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/NewAgentResponse'
+            $ref: "#/definitions/NewAgentResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Create a new agent
       tags:
       - agent
@@ -2394,12 +2306,12 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/Agent'
+              $ref: "#/definitions/Agent"
             type: array
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: List agents
       tags:
       - agent
@@ -2416,30 +2328,30 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/VerifyNewAgentRequest'
+          $ref: "#/definitions/VerifyNewAgentRequest"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/VerifyNewAgentResponse'
+            $ref: "#/definitions/VerifyNewAgentResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Verify a new agent
       tags:
       - agent
@@ -2453,20 +2365,20 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/auth.UserPassAuthCallbackRequest'
+          $ref: "#/definitions/auth.UserPassAuthCallbackRequest"
       produces:
       - text/plain
       responses:
         "200":
-          description: 'Userpass: OK'
+          description: "Userpass: OK"
           schema:
             type: string
         "302":
-          description: 'OIDC: Redirects to home page'
+          description: "OIDC: Redirects to home page"
           schema:
             type: string
         "400":
-          description: 'Userpass: invalid request / credentials'
+          description: "Userpass: invalid request / credentials"
           schema:
             type: string
         "500":
@@ -2497,8 +2409,7 @@ paths:
       x-id: check
   /auth/login:
     post:
-      description: Initiates the login process by redirecting the user to the provider's
-        login page
+      description: Initiates the login process by redirecting the user to the provider's login page
       produces:
       - text/plain
       responses:
@@ -2538,20 +2449,20 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/CertInfo'
+              $ref: "#/definitions/CertInfo"
             type: array
         "403":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: No certificates found or autocert is not enabled
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get cert info
       tags:
       - cert
@@ -2565,19 +2476,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Renew cert
       tags:
       - cert
@@ -2598,23 +2509,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ContainerResponse'
+            $ref: "#/definitions/ContainerResponse"
         "400":
           description: ID is required
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Container not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get container
       tags:
       - docker
@@ -2629,16 +2540,16 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/ContainerResponse'
+              $ref: "#/definitions/ContainerResponse"
             type: array
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get containers
       tags:
       - docker
@@ -2652,15 +2563,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ServerInfo'
+            $ref: "#/definitions/ServerInfo"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get docker info
       tags:
       - docker
@@ -2708,19 +2619,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: server not found or container not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get docker container logs
       tags:
       - docker
@@ -2735,30 +2646,30 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/dockerapi.RestartRequest'
+          $ref: "#/definitions/dockerapi.RestartRequest"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Container not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Restart container
       tags:
       - docker
@@ -2772,30 +2683,30 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/dockerapi.StartRequest'
+          $ref: "#/definitions/dockerapi.StartRequest"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Container not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Start container
       tags:
       - docker
@@ -2815,23 +2726,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ContainerStatsResponse'
+            $ref: "#/definitions/ContainerStatsResponse"
         "400":
-          description: 'Invalid request: id is required or route is not a docker container'
+          description: "Invalid request: id is required or route is not a docker container"
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Container not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get container stats
       tags:
       - docker
@@ -2845,30 +2756,30 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/dockerapi.StopRequest'
+          $ref: "#/definitions/dockerapi.StopRequest"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Container not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Stop container
       tags:
       - docker
@@ -2884,16 +2795,16 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/Event'
+              $ref: "#/definitions/Event"
             type: array
         "403":
-          description: 'Forbidden: unauthorized'
+          description: "Forbidden: unauthorized"
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
-          description: 'Internal Server Error: internal error'
+          description: "Internal Server Error: internal error"
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get events history
       tags:
       - v1
@@ -2922,24 +2833,24 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/IconFetchResult'
+              $ref: "#/definitions/IconFetchResult"
             type: array
         "400":
-          description: 'Bad Request: alias is empty or route is not HTTPRoute'
+          description: "Bad Request: alias is empty or route is not HTTPRoute"
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
-          description: 'Forbidden: unauthorized'
+          description: "Forbidden: unauthorized"
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
-          description: 'Not Found: route or icon not found'
+          description: "Not Found: route or icon not found"
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
-          description: 'Internal Server Error: internal error'
+          description: "Internal Server Error: internal error"
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get favicon
       tags:
       - v1
@@ -2977,15 +2888,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get file content
       tags:
       - file
@@ -3021,19 +2932,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Set file content
       tags:
       - file
@@ -3049,15 +2960,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ListFilesResponse'
+            $ref: "#/definitions/ListFilesResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: List files
       tags:
       - file
@@ -3089,22 +3000,22 @@ paths:
         "200":
           description: File validated
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "417":
           description: Validation failed
           schema: {}
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Validate file
       tags:
       - file
@@ -3120,15 +3031,15 @@ paths:
         "200":
           description: Health info by route name
           schema:
-            $ref: '#/definitions/HealthMap'
+            $ref: "#/definitions/HealthMap"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get routes health info
       tags:
       - v1
@@ -3151,11 +3062,11 @@ paths:
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: List homepage categories
       tags:
       - homepage
@@ -3176,15 +3087,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Increment item click
       tags:
       - homepage
@@ -3223,20 +3134,20 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/HomepageCategory'
+              $ref: "#/definitions/HomepageCategory"
             type: array
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Homepage items
       tags:
       - homepage
@@ -3253,22 +3164,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/HomepageOverrideCategoryOrderParams'
+          $ref: "#/definitions/HomepageOverrideCategoryOrderParams"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Set homepage category order
       tags:
       - homepage
@@ -3284,22 +3195,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/HomepageOverrideItemParams'
+          $ref: "#/definitions/HomepageOverrideItemParams"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Override single homepage item
       tags:
       - homepage
@@ -3315,22 +3226,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/HomepageOverrideItemAllSortOrderParams'
+          $ref: "#/definitions/HomepageOverrideItemAllSortOrderParams"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Set homepage item all sort order
       tags:
       - homepage
@@ -3346,22 +3257,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/HomepageOverrideItemFavSortOrderParams'
+          $ref: "#/definitions/HomepageOverrideItemFavSortOrderParams"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Set homepage item fav sort order
       tags:
       - homepage
@@ -3377,22 +3288,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/HomepageOverrideItemFavoriteParams'
+          $ref: "#/definitions/HomepageOverrideItemFavoriteParams"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Set homepage item favorite
       tags:
       - homepage
@@ -3408,22 +3319,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/HomepageOverrideItemSortOrderParams'
+          $ref: "#/definitions/HomepageOverrideItemSortOrderParams"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Set homepage item sort order
       tags:
       - homepage
@@ -3439,22 +3350,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/HomepageOverrideItemVisibleParams'
+          $ref: "#/definitions/HomepageOverrideItemVisibleParams"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Set homepage item visibility
       tags:
       - homepage
@@ -3470,22 +3381,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/HomepageOverrideItemsBatchParams'
+          $ref: "#/definitions/HomepageOverrideItemsBatchParams"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Override multiple homepage items
       tags:
       - homepage
@@ -3511,16 +3422,16 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/IconMetaSearch'
+              $ref: "#/definitions/IconMetaSearch"
             type: array
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: List icons
       tags:
       - v1
@@ -3582,20 +3493,20 @@ paths:
           description: period specified, aggregated system info by agent name
           schema:
             additionalProperties:
-              $ref: '#/definitions/SystemInfoAggregate'
+              $ref: "#/definitions/SystemInfoAggregate"
             type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get system info
       tags:
       - metrics
@@ -3659,23 +3570,23 @@ paths:
         "200":
           description: period specified
           schema:
-            $ref: '#/definitions/SystemInfoAggregate'
+            $ref: "#/definitions/SystemInfoAggregate"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get system info
       tags:
       - metrics
@@ -3705,13 +3616,13 @@ paths:
         in: query
         name: keyword
         type: string
-      - default: 0
-        example: 10
+      - default: 0.0
+        example: 10.0
         in: query
         name: limit
         type: integer
-      - default: 0
-        example: 10
+      - default: 0.0
+        example: 10.0
         in: query
         name: offset
         type: integer
@@ -3721,23 +3632,23 @@ paths:
         "200":
           description: period specified
           schema:
-            $ref: '#/definitions/UptimeAggregate'
+            $ref: "#/definitions/UptimeAggregate"
         "204":
           description: No Content
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get uptime
       tags:
       - metrics
@@ -3747,14 +3658,13 @@ paths:
     get:
       consumes:
       - application/json
-      description: Get journalctl output for node or LXC container. If vmid is not
-        provided, streams node journalctl.
+      description: Get journalctl output for node or LXC container. If vmid is not provided, streams node journalctl.
       parameters:
-      - default: 100
+      - default: 100.0
         description: Limit output lines (1-1000)
         in: query
-        maximum: 1000
-        minimum: 1
+        maximum: 1000.0
+        minimum: 1.0
         name: limit
         type: integer
       - description: Node name
@@ -3769,7 +3679,7 @@ paths:
           type: string
         name: service
         type: array
-      - description: Container VMID (optional - if not provided, streams node journalctl)
+      - description: "Container VMID (optional - if not provided, streams node journalctl)"
         in: query
         name: vmid
         type: integer
@@ -3783,23 +3693,23 @@ paths:
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get journalctl output
       tags:
       - proxmox
@@ -3809,14 +3719,13 @@ paths:
     get:
       consumes:
       - application/json
-      description: Get journalctl output for node or LXC container. If vmid is not
-        provided, streams node journalctl.
+      description: Get journalctl output for node or LXC container. If vmid is not provided, streams node journalctl.
       parameters:
-      - default: 100
+      - default: 100.0
         description: Limit output lines (1-1000)
         in: query
-        maximum: 1000
-        minimum: 1
+        maximum: 1000.0
+        minimum: 1.0
         name: limit
         type: integer
       - description: Node name
@@ -3831,7 +3740,7 @@ paths:
           type: string
         name: service
         type: array
-      - description: Container VMID (optional - if not provided, streams node journalctl)
+      - description: "Container VMID (optional - if not provided, streams node journalctl)"
         in: query
         name: vmid
         type: integer
@@ -3850,23 +3759,23 @@ paths:
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get journalctl output
       tags:
       - proxmox
@@ -3876,14 +3785,13 @@ paths:
     get:
       consumes:
       - application/json
-      description: Get journalctl output for node or LXC container. If vmid is not
-        provided, streams node journalctl.
+      description: Get journalctl output for node or LXC container. If vmid is not provided, streams node journalctl.
       parameters:
-      - default: 100
+      - default: 100.0
         description: Limit output lines (1-1000)
         in: query
-        maximum: 1000
-        minimum: 1
+        maximum: 1000.0
+        minimum: 1.0
         name: limit
         type: integer
       - description: Node name
@@ -3898,7 +3806,7 @@ paths:
           type: string
         name: service
         type: array
-      - description: Container VMID (optional - if not provided, streams node journalctl)
+      - description: "Container VMID (optional - if not provided, streams node journalctl)"
         in: query
         name: vmid
         type: integer
@@ -3907,7 +3815,7 @@ paths:
         name: node
         required: true
         type: string
-      - description: Container VMID (optional - if not provided, streams node journalctl)
+      - description: "Container VMID (optional - if not provided, streams node journalctl)"
         in: path
         name: vmid
         type: integer
@@ -3921,23 +3829,23 @@ paths:
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get journalctl output
       tags:
       - proxmox
@@ -3947,14 +3855,13 @@ paths:
     get:
       consumes:
       - application/json
-      description: Get journalctl output for node or LXC container. If vmid is not
-        provided, streams node journalctl.
+      description: Get journalctl output for node or LXC container. If vmid is not provided, streams node journalctl.
       parameters:
-      - default: 100
+      - default: 100.0
         description: Limit output lines (1-1000)
         in: query
-        maximum: 1000
-        minimum: 1
+        maximum: 1000.0
+        minimum: 1.0
         name: limit
         type: integer
       - description: Node name
@@ -3969,7 +3876,7 @@ paths:
           type: string
         name: service
         type: array
-      - description: Container VMID (optional - if not provided, streams node journalctl)
+      - description: "Container VMID (optional - if not provided, streams node journalctl)"
         in: query
         name: vmid
         type: integer
@@ -3985,7 +3892,7 @@ paths:
           type: string
         name: service
         type: array
-      - description: Container VMID (optional - if not provided, streams node journalctl)
+      - description: "Container VMID (optional - if not provided, streams node journalctl)"
         in: path
         name: vmid
         type: integer
@@ -3999,23 +3906,23 @@ paths:
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get journalctl output
       tags:
       - proxmox
@@ -4039,23 +3946,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Restart LXC container
       tags:
       - proxmox
@@ -4078,23 +3985,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Start LXC container
       tags:
       - proxmox
@@ -4117,23 +4024,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Stop LXC container
       tags:
       - proxmox
@@ -4153,27 +4060,27 @@ paths:
         "200":
           description: Stats output
           schema:
-            $ref: '#/definitions/proxmox.NodeStats'
+            $ref: "#/definitions/proxmox.NodeStats"
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get proxmox node stats
       tags:
       - proxmox
@@ -4181,8 +4088,7 @@ paths:
       x-id: nodeStats
   /proxmox/stats/{node}/{vmid}:
     get:
-      description: Get proxmox VM stats in format of "STATUS|CPU%%|MEM USAGE/LIMIT|MEM%%|NET
-        I/O|BLOCK I/O"
+      description: Get proxmox VM stats in format of "STATUS|CPU%%|MEM USAGE/LIMIT|MEM%%|NET I/O|BLOCK I/O"
       parameters:
       - in: path
         name: node
@@ -4202,23 +4108,23 @@ paths:
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get proxmox VM stats
       tags:
       - proxmox
@@ -4228,8 +4134,7 @@ paths:
     get:
       consumes:
       - application/json
-      description: Get tail output for node or LXC container. If vmid is not provided,
-        streams node tail.
+      description: Get tail output for node or LXC container. If vmid is not provided, streams node tail.
       parameters:
       - collectionFormat: csv
         description: File paths
@@ -4239,11 +4144,11 @@ paths:
         name: file
         required: true
         type: array
-      - default: 100
+      - default: 100.0
         description: Limit output lines (1-1000)
         in: query
-        maximum: 1000
-        minimum: 1
+        maximum: 1000.0
+        minimum: 1.0
         name: limit
         type: integer
       - description: Node name
@@ -4251,7 +4156,7 @@ paths:
         name: node
         required: true
         type: string
-      - description: Container VMID (optional - if not provided, streams node journalctl)
+      - description: "Container VMID (optional - if not provided, streams node journalctl)"
         in: query
         name: vmid
         type: integer
@@ -4265,62 +4170,28 @@ paths:
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "404":
           description: Node not found
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "409":
           description: Node name is ambiguous
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get tail output
       tags:
       - proxmox
       - websocket
       x-id: tail
-  /route/{which}:
-    get:
-      consumes:
-      - application/json
-      description: List route
-      parameters:
-      - description: Route name
-        in: path
-        name: which
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/RouteWithPublicURLs'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/ErrorResponse'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/ErrorResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/ErrorResponse'
-      summary: List route
-      tags:
-      - route
-      x-id: route
   /route/by_provider:
     get:
       consumes:
@@ -4332,26 +4203,22 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/routeApi.RoutesByProvider'
+            $ref: "#/definitions/routeApi.RoutesByProvider"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: List routes by provider
       tags:
       - route
       x-id: byProvider
   /route/explain:
     get:
-      description: Dry-run a request through the ACL, the entrypoint middlewares and
-        the route middlewares, without reaching the upstream. Unknown request middleware
-        effects stop evaluation with a conditional decision. Response phases, route
-        rules, load-balancer backends and TLS client certificate verification are
-        not simulated.
+      description: Dry-run a request through the ACL, the entrypoint middlewares and the route middlewares, without reaching the upstream. Unknown request middleware effects stop evaluation with a conditional decision. Response phases, route rules, load-balancer backends and TLS client certificate verification are not simulated.
       parameters:
       - description: Peer IP of the connection
         in: query
@@ -4382,7 +4249,7 @@ paths:
         name: scheme
         type: string
       - collectionFormat: multi
-        description: 'Request header as Name: value, repeatable'
+        description: "Request header as Name: value, repeatable"
         in: query
         items:
           type: string
@@ -4394,23 +4261,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ExplainResult'
+            $ref: "#/definitions/ExplainResult"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Explain access decision
       tags:
       - route
@@ -4432,12 +4299,12 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/RouteWithPublicURLs'
+              $ref: "#/definitions/RouteWithPublicURLs"
             type: array
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: List routes
       tags:
       - route
@@ -4454,22 +4321,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/PlaygroundRequest'
+          $ref: "#/definitions/PlaygroundRequest"
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/PlaygroundResponse'
+            $ref: "#/definitions/PlaygroundResponse"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Rule Playground
       tags:
       - route
@@ -4486,16 +4353,16 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/RouteProvider'
+              $ref: "#/definitions/RouteProvider"
             type: array
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: List route providers
       tags:
       - route
@@ -4512,29 +4379,29 @@ paths:
         name: route
         required: true
         schema:
-          $ref: '#/definitions/Route'
+          $ref: "#/definitions/Route"
       produces:
       - application/json
       responses:
         "200":
           description: Route validated
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "417":
           description: Validation failed
           schema: {}
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Validate route
       tags:
       - route
@@ -4550,34 +4417,68 @@ paths:
         name: route
         required: true
         schema:
-          $ref: '#/definitions/Route'
+          $ref: "#/definitions/Route"
       produces:
       - application/json
       responses:
         "200":
           description: Route validated
           schema:
-            $ref: '#/definitions/SuccessResponse'
+            $ref: "#/definitions/SuccessResponse"
         "400":
           description: Bad request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "417":
           description: Validation failed
           schema: {}
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Validate route
       tags:
       - route
       - websocket
       x-id: validate
+  /route/{which}:
+    get:
+      consumes:
+      - application/json
+      description: List route
+      parameters:
+      - description: Route name
+        in: path
+        name: which
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: "#/definitions/RouteWithPublicURLs"
+        "400":
+          description: Bad Request
+          schema:
+            $ref: "#/definitions/ErrorResponse"
+        "403":
+          description: Forbidden
+          schema:
+            $ref: "#/definitions/ErrorResponse"
+        "404":
+          description: Not Found
+          schema:
+            $ref: "#/definitions/ErrorResponse"
+      summary: List route
+      tags:
+      - route
+      x-id: route
   /stats:
     get:
       consumes:
@@ -4589,15 +4490,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/StatsResponse'
+            $ref: "#/definitions/StatsResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get GoDoxy stats
       tags:
       - v1
@@ -4628,19 +4529,19 @@ paths:
         "200":
           description: WebUI Config
           schema:
-            $ref: '#/definitions/config.WebUIConfig'
+            $ref: "#/definitions/config.WebUIConfig"
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/ErrorResponse'
+            $ref: "#/definitions/ErrorResponse"
       summary: Get WebUI config
       tags:
       - webui

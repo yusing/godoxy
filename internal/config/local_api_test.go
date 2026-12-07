@@ -98,7 +98,7 @@ func TestActivateAPIServersAttemptsLocalWhenMainPortIsOccupied(t *testing.T) {
 
 	state := NewState()
 	t.Cleanup(func() { state.Stop(nil) })
-	report := state.ActivateAPIServers(state.Task())
+	report := state.activateAPIServers(state.Task())
 
 	require.False(t, report.Main.Ready)
 	require.Error(t, report.Main.Err)
