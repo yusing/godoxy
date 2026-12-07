@@ -115,11 +115,23 @@ For HTTP routes, the entrypoint can compile a route-specific effective middlewar
 
 Behavior is intentionally narrow:
 
-- only `bypass` is promoted in v1
-- promotion is **append-only**
+- only `bypass` is promoted in v1, and promotion is **append-only**: promoted
+  rules are qualified as `route <alias> & <rule>` and appended after the
+  entrypoint middleware's own bypass rules
 - the entrypoint middleware must already exist
-- if no matching entrypoint middleware exists, route-local behavior stays unchanged
-- when the route-local middleware entry is bypass-only, it is consumed after promotion so the same middleware is not evaluated twice
+- a **bypass-only** route entry (its only options are `bypass` and an optional
+  `priority`) is promoted as a whole, response-phase rules (`status`,
+  `resp_header`) included, and its route-local instance is consumed so the same
+  middleware is not evaluated twice. The entrypoint instance keeps its own
+  configuration and evaluates the promoted rules in both phases
+- an entry with additional options promotes its request-phase rules only and keeps
+  running at route scope. When it also holds response-phase rules, no consumption
+  marker is recorded, so its route-local instance evaluates the complete bypass
+  itself; when every rule is request-phase, the promoted rules are marked as
+  consumed and its route-local instance no longer evaluates that bypass
+- an empty bypass promotes and consumes nothing
+- when no entrypoint middleware matches the route entry name, route-local behavior
+  stays unchanged
 
 Example:
 
@@ -147,6 +159,12 @@ entrypoint:
 ```
 
 Pre-existing entrypoint bypass rules remain active; route bypass rules are added on top.
+
+The compiled overlay is cached per route key. A returned overlay always carries a
+rebuilt entrypoint chain, so that route runs its own middleware instances and
+stateful middleware (for example `rate_limit`) gets an independent instance instead
+of sharing the entrypoint's. Routes without an overlay keep serving the entrypoint's
+shared chain and its state.
 
 ### Shared HTTPS TCP SNI routing
 

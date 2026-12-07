@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 	"github.com/yusing/godoxy/internal/route/rules"
@@ -13,6 +14,9 @@ import (
 )
 
 type EntrypointRouteOverlay struct {
+	// Middleware is the entrypoint chain rebuilt with the promoted route bypass
+	// rules. A returned overlay always carries it: consumption only happens together
+	// with promotion.
 	Middleware          *Middleware
 	ConsumedBypass      map[string]struct{}
 	ConsumedMiddlewares map[string]struct{}
@@ -29,13 +33,24 @@ var ErrNoEntrypointRouteOverlay = errors.New("no entrypoint route overlay")
 // definition with the same "use" name (case-insensitive, snake-agnostic) and appends those rules after
 // qualifying them with the route (each rule becomes "route <routeName> & <original>").
 //
+// A bypass-only route entry (only "bypass" and an optional "priority") is promoted as a whole, response-phase
+// rules included: the entrypoint instance keeps its own configuration and evaluates the promoted rules in
+// both phases, so the route entry is consumed and its local instance (which would otherwise run with
+// defaults, e.g. an empty allow list) is skipped.
+//
+// A route entry with options of its own keeps running at route scope. Only its request-phase rules are
+// promoted, since its local instance must evaluate the rest itself. When the bypass also has response-phase
+// rules, no promotion marker is recorded for it at all: the marker would short-circuit the local bypass and
+// silently drop those response-phase rules. The request-phase rules are then evaluated by the entrypoint and
+// by the local instance, which is harmless because they are idempotent checks.
+//
 // name is the logical chain name passed to [BuildMiddlewareFromChainRaw].
 //
 // It returns [ErrNoEntrypointRouteOverlay] when entrypointDefs or routeMiddlewares is empty, or when no
-// route bypass was merged into any entrypoint definition. On success, ConsumedBypass lists normalized
-// middleware names whose bypass was applied; ConsumedMiddlewares lists names whose route options contained
-// only "bypass", so downstream handling can treat those overlay-only route entries as fully satisfied.
-// Route middleware entries with additional options still run at route scope after promotion.
+// route bypass was merged into any entrypoint definition. On success, ConsumedBypass lists canonical
+// middleware keys (see [CanonicalMiddlewareKey]) whose bypass is applied by the entrypoint chain, and
+// ConsumedMiddlewares lists keys of bypass-only entries whose route-local instance must be skipped. An empty
+// bypass (no rules, or only empty rule strings) neither promotes nor consumes anything.
 //
 // Errors wrap parse/merge failures for bypass values or route qualification.
 func BuildEntrypointRouteOverlay(
@@ -54,11 +69,21 @@ func BuildEntrypointRouteOverlay(
 	promotedAny := false
 
 	for routeMiddlewareName, routeOpts := range routeMiddlewares {
-		promotedBypass, ok, err := buildPromotedRouteBypass(routeName, routeMiddlewareName, routeOpts)
+		bypassOnly := isBypassOnlyOptions(routeOpts)
+		promotedBypass, needsResponsePhase, err := buildPromotedRouteBypass(routeName, routeMiddlewareName, routeOpts, bypassOnly)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		if len(promotedBypass) == 0 {
+			// Nothing can be promoted. An entry with options of its own keeps its whole
+			// bypass at route scope, which is only worth a warning when it holds
+			// response-phase rules, since an empty bypass is not a routing decision.
+			if needsResponsePhase {
+				log.Warn().
+					Str("route", routeName).
+					Str("middleware", routeMiddlewareName).
+					Msg("bypass rule needs the response phase; keeping the bypass at route scope")
+			}
 			continue
 		}
 
@@ -71,12 +96,16 @@ func BuildEntrypointRouteOverlay(
 		}
 
 		promotedAny = true
-		consumedBypass, consumedMiddlewares = recordPromotedRouteOverlayConsumption(
-			consumedBypass,
-			consumedMiddlewares,
-			routeMiddlewareName,
-			routeOpts,
-		)
+		if bypassOnly {
+			consumedBypass = recordConsumedKey(consumedBypass, routeMiddlewareName)
+			consumedMiddlewares = recordConsumedKey(consumedMiddlewares, routeMiddlewareName)
+			continue
+		}
+		if needsResponsePhase {
+			// Keep local bypass active so unpromoted response-phase rules still run.
+			continue
+		}
+		consumedBypass = recordConsumedKey(consumedBypass, routeMiddlewareName)
 	}
 
 	if !promotedAny {
@@ -98,20 +127,46 @@ func BuildEntrypointRouteOverlay(
 	}, nil
 }
 
-func buildPromotedRouteBypass(routeName, routeMiddlewareName string, routeOpts OptionsRaw) (Bypass, bool, error) {
-	routeBypass, ok, err := parseBypassValue(routeOpts["bypass"])
-	if err != nil {
-		return nil, false, fmt.Errorf("route middleware %q bypass: %w", routeMiddlewareName, err)
+// buildPromotedRouteBypass returns the route bypass rules that can be promoted into
+// the entrypoint chain, qualified with the route. A bypass-only entry is promoted as
+// a whole, response-phase rules included: the entrypoint instance evaluates them in
+// its own response phase, and the route-local instance is consumed. An entry with
+// route-local options promotes its request-phase subset only, because its local
+// instance has to keep running; needsResponsePhase then reports that response-phase
+// rules were left behind. An absent, empty, or all-empty bypass promotes nothing and
+// reports needsResponsePhase == false, so the entry is neither promoted nor consumed.
+func buildPromotedRouteBypass(routeName, routeMiddlewareName string, routeOpts OptionsRaw, bypassOnly bool) (promotedBypass Bypass, needsResponsePhase bool, err error) {
+	routeBypass, ok, parseErr := parseBypassValue(routeOpts["bypass"])
+	if parseErr != nil {
+		return nil, false, fmt.Errorf("route middleware %q bypass: %w", routeMiddlewareName, parseErr)
 	}
 	if !ok || len(routeBypass) == 0 {
 		return nil, false, nil
 	}
 
-	promotedBypass, err := qualifyBypassWithRoute(routeName, routeBypass)
-	if err != nil {
-		return nil, false, fmt.Errorf("route middleware %q bypass promotion: %w", routeMiddlewareName, err)
+	promotable := make(Bypass, 0, len(routeBypass))
+	for _, rule := range routeBypass {
+		if strings.TrimSpace(rule.String()) == "" {
+			// An empty rule is a no-op placeholder (an empty string parses to a zero
+			// rule). Treat it as an absent bypass instead of promoting a meaningless
+			// route-qualified guard.
+			continue
+		}
+		if rule.Phase().IsPostRule() && !bypassOnly {
+			needsResponsePhase = true
+			continue
+		}
+		promotable = append(promotable, rule)
 	}
-	return promotedBypass, true, nil
+	if len(promotable) == 0 {
+		return nil, needsResponsePhase, nil
+	}
+
+	promotedBypass, err = qualifyBypassWithRoute(routeName, promotable)
+	if err != nil {
+		return nil, needsResponsePhase, fmt.Errorf("route middleware %q bypass promotion: %w", routeMiddlewareName, err)
+	}
+	return promotedBypass, needsResponsePhase, nil
 }
 
 func mergePromotedBypassIntoEffectiveDefs(effectiveDefs []map[string]any, routeMiddlewareName string, promotedBypass Bypass) (bool, error) {
@@ -136,26 +191,22 @@ func mergePromotedBypassIntoEffectiveDefs(effectiveDefs []map[string]any, routeM
 	return matched, nil
 }
 
-func recordPromotedRouteOverlayConsumption(
-	consumedBypass map[string]struct{},
-	consumedMiddlewares map[string]struct{},
-	routeMiddlewareName string,
-	routeOpts OptionsRaw,
-) (map[string]struct{}, map[string]struct{}) {
-	normalizedName := strutils.ToLowerNoSnake(routeMiddlewareName)
-	if consumedBypass == nil {
-		consumedBypass = make(map[string]struct{})
+// CanonicalMiddlewareKey normalizes a middleware config key or alias (e.g. "error_page",
+// "response") to the lowercase key of its compiled [Middleware.Name], falling back to
+// plain normalization for compose middlewares.
+func CanonicalMiddlewareKey(name string) string {
+	if mid, err := Get(name); err == nil {
+		return strutils.ToLowerNoSnake(mid.Name())
 	}
-	consumedBypass[normalizedName] = struct{}{}
+	return strutils.ToLowerNoSnake(name)
+}
 
-	if !isBypassOnlyOptions(routeOpts) {
-		return consumedBypass, consumedMiddlewares
+func recordConsumedKey(dst map[string]struct{}, name string) map[string]struct{} {
+	if dst == nil {
+		dst = make(map[string]struct{})
 	}
-	if consumedMiddlewares == nil {
-		consumedMiddlewares = make(map[string]struct{})
-	}
-	consumedMiddlewares[normalizedName] = struct{}{}
-	return consumedBypass, consumedMiddlewares
+	dst[CanonicalMiddlewareKey(name)] = struct{}{}
+	return dst
 }
 
 // promotedClientIPOrderWarnings returns client IP order warnings that only the
@@ -217,12 +268,17 @@ func qualifyBypassWithRoute(routeName string, bypass Bypass) (Bypass, error) {
 	return qualified, nil
 }
 
+// isBypassOnlyOptions reports whether opts carries no route-local configuration of
+// its own. "priority" only orders the route chain and does not change what the
+// middleware does, so a bypass plus a priority is still bypass-only.
 func isBypassOnlyOptions(opts OptionsRaw) bool {
 	if len(opts) == 0 {
 		return false
 	}
 	for key := range opts {
-		if strutils.ToLowerNoSnake(key) != "bypass" {
+		switch strutils.ToLowerNoSnake(key) {
+		case "bypass", "priority":
+		default:
 			return false
 		}
 	}

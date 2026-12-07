@@ -204,3 +204,60 @@ func TestCIDRWhitelistAddressSet(t *testing.T) {
 	expect.Equal(t, status("10.1.2.3:1234"), http.StatusOK)
 	expect.Equal(t, status("192.168.1.1:1234"), http.StatusForbidden)
 }
+
+// TestCIDRWhitelistReappliesAfterRouteHandoff verifies that a target route reached
+// through the "route" rule action evaluates its own allowlist instead of inheriting
+// the source route's consumed overlay markers.
+func TestCIDRWhitelistReappliesAfterRouteHandoff(t *testing.T) {
+	target, err := url.Parse("http://example.com")
+	require.NoError(t, err)
+	rp := reverseproxy.NewReverseProxy("target-route", target, http.DefaultTransport)
+	rp.HandlerFunc = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}
+	_, err = PatchReverseProxy(rp, map[string]OptionsRaw{
+		"CIDRWhitelist": {
+			"allow":  []string{"10.0.0.0/8"},
+			"bypass": []string{"path /health"},
+		},
+	})
+	require.NoError(t, err)
+
+	status := func(clearConsumption bool) int {
+		req := httptest.NewRequest(http.MethodGet, "http://example.com/private", nil)
+		req.RemoteAddr = net.JoinHostPort("192.168.2.100", "1234")
+		// The source route consumed the entrypoint's cidr_whitelist middleware.
+		req = WithConsumedRouteOverlays(req, nil, map[string]struct{}{"cidrwhitelist": {}})
+		if clearConsumption {
+			req = WithoutConsumedRouteOverlays(req)
+		}
+		rec := httptest.NewRecorder()
+		rp.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	// A leaked marker skips the target allowlist; clearing it restores the check.
+	require.Equal(t, http.StatusOK, status(false))
+	require.Equal(t, http.StatusForbidden, status(true))
+}
+
+// TestCIDRWhitelistDoesNotBypassOnResponsePhaseRule ensures a response-phase bypass rule
+// (e.g. "!resp_header Location") never bypasses a request-phase allowlist before a response exists.
+func TestCIDRWhitelistDoesNotBypassOnResponsePhaseRule(t *testing.T) {
+	mid, err := BuildMiddlewareFromChainRaw("entrypoint", []map[string]any{
+		{
+			"use":    "cidr_whitelist",
+			"allow":  []string{"10.0.0.0/8"},
+			"bypass": []string{"route app & !resp_header Location"},
+		},
+	})
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/private", nil)
+	req.RemoteAddr = net.JoinHostPort("192.168.2.100", "1234")
+	rec := httptest.NewRecorder()
+	mid.ServeHTTP(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}, rec, req)
+	require.Equal(t, http.StatusForbidden, rec.Code)
+}

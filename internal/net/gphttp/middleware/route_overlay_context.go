@@ -30,6 +30,23 @@ func WithConsumedRouteOverlays(
 	}))
 }
 
+// WithoutConsumedRouteOverlays returns a request whose route overlay consumption is
+// empty, so a route that receives the request can evaluate its own middlewares again.
+//
+// A context key cannot be removed, so an empty consumption value is stored instead.
+// It is idempotent: a request without any consumption marker (including one already
+// cleared by this function) is returned unchanged.
+func WithoutConsumedRouteOverlays(r *http.Request) *http.Request {
+	if r == nil {
+		return r
+	}
+	consumption, ok := r.Context().Value(routeOverlayConsumptionKey).(routeOverlayConsumption)
+	if !ok || (len(consumption.bypass) == 0 && len(consumption.middlewares) == 0) {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), routeOverlayConsumptionKey, routeOverlayConsumption{}))
+}
+
 func isRouteBypassPromoted(r *http.Request, middlewareName string) bool {
 	return routeOverlayConsumed(r, middlewareName, func(consumption routeOverlayConsumption) map[string]struct{} {
 		return consumption.bypass

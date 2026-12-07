@@ -1409,13 +1409,20 @@ func (ex *extractor) inferStmtPhase(stmt ast.Stmt, env map[string]int) int {
 		}
 		return mask
 	case *ast.IfStmt:
-		mask := ex.inferBlockPhase(n.Body)
+		mask := phaseMaskNone
+		if bodyMask := ex.inferBlockPhase(n.Body); bodyMask != phaseMaskUnknown {
+			mask |= bodyMask
+		}
 		if n.Else != nil {
 			switch elseNode := n.Else.(type) {
 			case *ast.BlockStmt:
-				mask |= ex.inferBlockPhase(elseNode)
+				if elseMask := ex.inferBlockPhase(elseNode); elseMask != phaseMaskUnknown {
+					mask |= elseMask
+				}
 			case *ast.IfStmt:
-				mask |= ex.inferStmtPhase(elseNode, maps.Clone(env))
+				if elseMask := ex.inferStmtPhase(elseNode, maps.Clone(env)); elseMask != phaseMaskUnknown {
+					mask |= elseMask
+				}
 			}
 		}
 		return mask

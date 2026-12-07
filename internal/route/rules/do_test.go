@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"context"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/yusing/godoxy/internal/logging/accesslog"
+	"github.com/yusing/godoxy/internal/routing"
 	"github.com/yusing/goutils/task"
 	expect "github.com/yusing/goutils/testing"
 )
@@ -577,4 +579,101 @@ func TestDenyingCommandsRecordAccessLogReason(t *testing.T) {
 			require.Equal(t, tt.wantReason, fields["deny_reason"])
 		})
 	}
+}
+
+// routeOverlayHandoffMarker keys the context value the fake cleaner adds, so the
+// target route can prove it was served the request the cleaner returned.
+type routeOverlayHandoffMarker struct{}
+
+const routeOverlayHandoffHeader = "X-Route-Overlay-Cleaned"
+
+func TestRouteCommandClearsConsumedRouteOverlaysBeforeHandoff(t *testing.T) {
+	previous := routeOverlayCleaner
+	t.Cleanup(func() {
+		InitRouteOverlayCleaner(previous)
+	})
+
+	var (
+		order []string
+		input *http.Request
+		seen  *http.Request
+	)
+	InitRouteOverlayCleaner(func(r *http.Request) *http.Request {
+		order = append(order, "clean")
+		input = r
+		// Return a different request carrying an identifiable marker. A cleaner that
+		// hands back the original (or marks it in place) leaves the target route
+		// without a marker, so the handoff itself is what the assertions below check.
+		cleaned := r.Clone(r.Context())
+		cleaned = cleaned.WithContext(context.WithValue(cleaned.Context(), routeOverlayHandoffMarker{}, "cleaned"))
+		cleaned.Header.Set(routeOverlayHandoffHeader, "1")
+		return cleaned
+	})
+
+	target := &routeTestHTTPRoute{onServe: func(r *http.Request) {
+		order = append(order, "serve")
+		seen = r
+	}}
+	ep := &routeTestEntrypoint{pool: routeTestHTTPPool{"target": target}}
+
+	var configured Rules
+	require.NoError(t, configured.Parse("default { route target }"))
+	handler := configured.BuildHandler(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("upstream must not run for a route handoff")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+	req = req.WithContext(context.WithValue(req.Context(), routing.EntrypointContextKey{}, ep))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	require.Equal(t, []string{"clean", "serve"}, order)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	require.NotNil(t, seen, "the target route must be served")
+	require.NotSame(t, input, seen, "the handoff must serve the request returned by the cleaner")
+	require.Equal(t, "cleaned", seen.Context().Value(routeOverlayHandoffMarker{}))
+	require.Equal(t, "1", seen.Header.Get(routeOverlayHandoffHeader))
+	require.Nil(t, input.Context().Value(routeOverlayHandoffMarker{}), "the cleaner must not mark the original request")
+	require.Empty(t, input.Header.Get(routeOverlayHandoffHeader), "the cleaner must not mark the original request in place")
+}
+
+type routeTestEntrypoint struct {
+	routing.Entrypoint
+	pool routing.PoolLike[routing.HTTPRoute]
+}
+
+func (ep *routeTestEntrypoint) HTTPRoutes() routing.PoolLike[routing.HTTPRoute] {
+	return ep.pool
+}
+
+type routeTestHTTPPool map[string]routing.HTTPRoute
+
+func (p routeTestHTTPPool) Get(alias string) (routing.HTTPRoute, bool) {
+	r, ok := p[alias]
+	return r, ok
+}
+
+func (p routeTestHTTPPool) Iter(yield func(alias string, r routing.HTTPRoute) bool) {
+	for alias, r := range p {
+		if !yield(alias, r) {
+			return
+		}
+	}
+}
+
+func (p routeTestHTTPPool) Size() int {
+	return len(p)
+}
+
+type routeTestHTTPRoute struct {
+	routing.HTTPRoute
+	onServe func(*http.Request)
+}
+
+func (r *routeTestHTTPRoute) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if r.onServe != nil {
+		r.onServe(req)
+	}
+	w.WriteHeader(http.StatusOK)
 }

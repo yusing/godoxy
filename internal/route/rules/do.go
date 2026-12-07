@@ -61,11 +61,13 @@ type (
 	AuthHandler               func(w http.ResponseWriter, r *http.Request) (proceed bool)
 	RequestMiddleware         func(w http.ResponseWriter, r *http.Request) (proceed bool)
 	RequestMiddlewareResolver func(name string, options map[string]any) (ResolvedRequestMiddleware, error)
+	RouteOverlayCleaner       func(r *http.Request) *http.Request
 )
 
 var (
 	authHandler               AuthHandler
 	requestMiddlewareResolver RequestMiddlewareResolver
+	routeOverlayCleaner       RouteOverlayCleaner
 )
 
 func InitAuthHandler(handler AuthHandler) {
@@ -79,6 +81,13 @@ func GetAuthHandler() AuthHandler {
 // InitRequestMiddlewareResolver connects rule actions to request middleware without creating a package import cycle.
 func InitRequestMiddlewareResolver(resolver RequestMiddlewareResolver) {
 	requestMiddlewareResolver = resolver
+}
+
+// InitRouteOverlayCleaner connects the route handoff to the middleware package without
+// creating a package import cycle. The cleaner drops the source route's consumed
+// overlay markers so the target route evaluates its own middlewares.
+func InitRouteOverlayCleaner(cleaner RouteOverlayCleaner) {
+	routeOverlayCleaner = cleaner
 }
 
 func init() {
@@ -335,6 +344,11 @@ var commands = map[string]struct {
 			description: makeLines(
 				"Redirect request to another URL, e.g.:",
 				helpExample(CommandRedirect, "https://example.com"),
+				"Request variables are expanded at request time, e.g.:",
+				helpExample(CommandRedirect, "/v2$req_uri"),
+				"$req_uri keeps percent-encoding and the query string, while $req_path is the decoded path.",
+				"Write a literal '$' as '%24', e.g.:",
+				helpExample(CommandRedirect, "/store/%24price"),
 			),
 			args: helpArgs(
 				helpArg{"to", "the url to redirect to, can be relative or absolute URL"},
@@ -342,12 +356,45 @@ var commands = map[string]struct {
 		},
 		validate: func(args []string) (phase PhaseFlag, parsedArgs any, err error) {
 			phase = PhasePre
-			parsedArgs, err = validateURL(args)
+			if len(args) != 1 {
+				return phase, nil, ErrExpectOneArg
+			}
+			if !NeedExpandVars(args[0]) {
+				parsedArgs, err = validateURL(args)
+				return
+			}
+			parsedArgs, err = validateRedirectTemplate(args[0])
 			return
 		},
 		build: func(args any) HandlerFunc {
-			target := args.(*nettypes.URL).String()
+			if target, ok := args.(*nettypes.URL); ok {
+				redirectTo := target.String()
+				return func(w *httputils.ResponseModifier, r *http.Request, upstream http.HandlerFunc) error {
+					http.Redirect(w, r, redirectTo, http.StatusTemporaryRedirect)
+					return errTerminateRule
+				}
+			}
+			tmpl := args.(templateString)
 			return func(w *httputils.ResponseModifier, r *http.Request, upstream http.HandlerFunc) error {
+				fail := func(err error) error {
+					w.AppendError("executing pre rule (redirect): %w", err)
+					w.Header().Del("Location")
+					http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+					return errTerminateRule
+				}
+				var buf strings.Builder
+				if _, err := tmpl.ExpandVars(w, r, &buf); err != nil {
+					return fail(err)
+				}
+				target := buf.String()
+				if target == "" {
+					return fail(errors.New("redirect target expanded to an empty string"))
+				}
+				// The expanded target can carry request data such as header values,
+				// so the error describes the shape violation, never the target itself.
+				if err := validateDynamicRedirectTarget(tmpl.string, target); err != nil {
+					return fail(fmt.Errorf("redirect target: %w", err))
+				}
 				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 				return errTerminateRule
 			}
@@ -391,6 +438,11 @@ var commands = map[string]struct {
 					}
 				}
 				if ok {
+					if routeOverlayCleaner != nil {
+						// The source route's consumed overlay markers must not leak into the
+						// target route, otherwise its middlewares are silently skipped.
+						req = routeOverlayCleaner(req)
+					}
 					h.ServeHTTP(w, req)
 				} else {
 					http.Error(w, fmt.Sprintf("Route %q not found", route), http.StatusNotFound)
@@ -729,6 +781,91 @@ type (
 	onLogArgs    = Tuple3[zerolog.Level, io.WriteCloser, templateString]
 	onNotifyArgs = Tuple4[zerolog.Level, string, templateString, templateString]
 )
+
+// absoluteTemplateAuthority reports whether tmpl is absolute ("://" before '/', '?' or '#')
+// and returns the literal prefix of its authority segment before any '$'.
+func validateRedirectTemplate(raw string) (templateString, error) {
+	tmplPhase, tmpl, err := validateTemplate(raw, false)
+	if err != nil {
+		return templateString{}, err
+	}
+	if tmplPhase.IsPostRule() {
+		return templateString{}, ErrInvalidArguments.Withf("redirect runs in the request phase, response variables are not supported")
+	}
+	if authority, ok := absoluteTemplateAuthority(raw); ok && authority == "" {
+		return templateString{}, ErrInvalidArguments.Withf("redirect target must not contain variables in the host")
+	}
+	return tmpl, nil
+}
+
+func absoluteTemplateAuthority(tmpl string) (literalAuthority string, ok bool) {
+	sep := strings.Index(tmpl, "://")
+	if sep <= 0 || strings.IndexAny(tmpl[:sep], "/?#") != -1 {
+		return "", false
+	}
+	authority := tmpl[sep+3:]
+	if end := strings.IndexAny(authority, "/?#"); end != -1 {
+		authority = authority[:end]
+	}
+	if end := strings.IndexByte(authority, '$'); end != -1 {
+		authority = authority[:end]
+	}
+	if authority == "" {
+		return "", true
+	}
+	if parsed, err := nettypes.ParseURL(tmpl[:sep] + "://" + authority); err == nil && parsed.Host != "" {
+		if parsed.User != nil {
+			return "", true
+		}
+		return parsed.Host, true
+	}
+	return authority, true
+}
+
+// validateDynamicRedirectTarget ensures expanded targets are either an absolute HTTP(S) URL
+// whose host matches the literal template host, or a single-slash root-relative path.
+// Errors report the violated shape only so request data never leaks into logs.
+func validateDynamicRedirectTarget(tmpl, target string) error {
+	if strings.HasPrefix(target, "//") {
+		return ErrInvalidArguments.Withf("target must not start with '//'")
+	}
+	if strings.ContainsRune(target, '\\') {
+		return ErrInvalidArguments.Withf("target must not contain a backslash")
+	}
+	if i := strings.IndexFunc(target, func(r rune) bool { return r < 0x20 || r == 0x7f }); i != -1 {
+		return ErrInvalidArguments.Withf("target must not contain a control character at position %d", i)
+	}
+	u, err := nettypes.ParseURL(target)
+	if err != nil {
+		return ErrInvalidArguments.Withf("target is not a valid URL")
+	}
+	if u.Scheme != "" {
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return ErrInvalidArguments.Withf("target scheme must be http or https")
+		}
+		if u.Host == "" {
+			return ErrInvalidArguments.Withf("http(s) target must include a host")
+		}
+		if u.User != nil {
+			return ErrInvalidArguments.Withf("target must not contain userinfo")
+		}
+		tmplAuthority, tmplAbsolute := absoluteTemplateAuthority(tmpl)
+		if !tmplAbsolute {
+			return ErrInvalidArguments.Withf("absolute target requires an absolute template")
+		}
+		if !strings.EqualFold(u.Host, tmplAuthority) {
+			return ErrInvalidArguments.Withf("target host must equal the template host")
+		}
+		return nil
+	}
+	if u.Host != "" {
+		return ErrInvalidArguments.Withf("target must not be protocol relative")
+	}
+	if !strings.HasPrefix(u.Path, "/") {
+		return ErrInvalidArguments.Withf("relative target must start with '/'")
+	}
+	return nil
+}
 
 // Parse implements strutils.Parser.
 func (cmd *Command) Parse(v string) error {

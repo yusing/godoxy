@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/yusing/godoxy/internal/loadbalancer"
 	nettypes "github.com/yusing/godoxy/internal/net/types"
 	"github.com/yusing/godoxy/internal/route/routes"
+	"github.com/yusing/godoxy/internal/route/rules"
 	"github.com/yusing/godoxy/internal/routing"
 	"github.com/yusing/godoxy/internal/types"
 	"github.com/yusing/goutils/task"
@@ -87,3 +89,124 @@ func (r fakeMiddlewareHTTPRoute) UseIdleWatcher() bool                         {
 func (r fakeMiddlewareHTTPRoute) UseHealthCheck() bool                         { return false }
 func (r fakeMiddlewareHTTPRoute) UseAccessLog() bool                           { return false }
 func (r fakeMiddlewareHTTPRoute) ServeHTTP(http.ResponseWriter, *http.Request) {}
+
+func TestWithoutConsumedRouteOverlays(t *testing.T) {
+	t.Run("clears consumed markers", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "http://example.com", nil)
+		req = req.WithContext(context.WithValue(req.Context(), routeOverlayClearTestKey{}, "kept"))
+		req = routes.WithRouteContext(req, fakeMiddlewareHTTPRoute{name: "source-route"})
+		req = WithConsumedRouteOverlays(req, map[string]struct{}{
+			"redirecthttp": {},
+		}, map[string]struct{}{
+			"cidrwhitelist": {},
+		})
+		require.True(t, isRouteBypassPromoted(req, "redirectHTTP"))
+		require.True(t, isRouteMiddlewareConsumed(req, "cidrwhitelist"))
+
+		cleared := WithoutConsumedRouteOverlays(req)
+
+		require.NotSame(t, req, cleared)
+		require.False(t, isRouteBypassPromoted(cleared, "redirectHTTP"))
+		require.False(t, isRouteMiddlewareConsumed(cleared, "cidrwhitelist"))
+		// Clearing the markers keeps the rest of the request context, including the
+		// route context the entrypoint attached before running its middlewares.
+		require.Equal(t, "source-route", routes.TryGetUpstreamName(cleared))
+		require.Equal(t, "kept", cleared.Context().Value(routeOverlayClearTestKey{}))
+	})
+
+	t.Run("is idempotent", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "http://example.com", nil)
+		req = WithConsumedRouteOverlays(req, nil, map[string]struct{}{"cidrwhitelist": {}})
+
+		cleared := WithoutConsumedRouteOverlays(req)
+
+		require.NotSame(t, req, cleared)
+		require.Same(t, cleared, WithoutConsumedRouteOverlays(cleared))
+		require.False(t, isRouteMiddlewareConsumed(cleared, "cidrwhitelist"))
+	})
+
+	t.Run("returns the original request without consumption", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "http://example.com", nil)
+		require.Same(t, req, WithoutConsumedRouteOverlays(req))
+	})
+}
+
+// routeOverlayClearTestKey carries an unrelated context value across clearing.
+type routeOverlayClearTestKey struct{}
+
+// TestRouteRuleHandoffUsesRegisteredOverlayCleaner drives the real "route" rule
+// action instead of injecting a fake cleaner. The rules package can not import this
+// package (that would be an import cycle), so init in middlewares.go wires
+// WithoutConsumedRouteOverlays into it; the assertions below fail without that wiring.
+func TestRouteRuleHandoffUsesRegisteredOverlayCleaner(t *testing.T) {
+	var served *http.Request
+	source := &routeOverlayTestHTTPRoute{}
+	target := &routeOverlayTestHTTPRoute{onServe: func(r *http.Request) {
+		served = r
+	}}
+	ep := &routeOverlayTestEntrypoint{routes: map[string]routing.HTTPRoute{"target": target}}
+
+	var configured rules.Rules
+	require.NoError(t, configured.Parse("default { route target }"))
+	handler := configured.BuildHandler(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("upstream must not run for a route handoff")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+	req = routes.WithRouteContext(req, source)
+	req = req.WithContext(context.WithValue(req.Context(), routing.EntrypointContextKey{}, ep))
+	req = WithConsumedRouteOverlays(req, map[string]struct{}{
+		"redirecthttp": {},
+	}, map[string]struct{}{
+		"cidrwhitelist": {},
+	})
+	require.True(t, isRouteBypassPromoted(req, "redirectHTTP"))
+	require.True(t, isRouteMiddlewareConsumed(req, "cidrwhitelist"))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotNil(t, served, "the target route must be served")
+	require.False(t, isRouteBypassPromoted(served, "redirecthttp"), "consumed bypass markers must not leak into the target route")
+	require.False(t, isRouteMiddlewareConsumed(served, "cidrwhitelist"), "consumed middleware markers must not leak into the target route")
+	require.Same(t, source, routes.TryGetRoute(served), "clearing the markers keeps the route context")
+}
+
+type routeOverlayTestEntrypoint struct {
+	routing.Entrypoint
+	routes map[string]routing.HTTPRoute
+}
+
+func (ep *routeOverlayTestEntrypoint) HTTPRoutes() routing.PoolLike[routing.HTTPRoute] {
+	return routeOverlayTestHTTPPool(ep.routes)
+}
+
+type routeOverlayTestHTTPPool map[string]routing.HTTPRoute
+
+func (p routeOverlayTestHTTPPool) Get(alias string) (routing.HTTPRoute, bool) {
+	r, ok := p[alias]
+	return r, ok
+}
+
+func (p routeOverlayTestHTTPPool) Iter(yield func(alias string, r routing.HTTPRoute) bool) {
+	for alias, r := range p {
+		if !yield(alias, r) {
+			return
+		}
+	}
+}
+
+func (p routeOverlayTestHTTPPool) Size() int { return len(p) }
+
+type routeOverlayTestHTTPRoute struct {
+	routing.HTTPRoute
+	onServe func(*http.Request)
+}
+
+func (r *routeOverlayTestHTTPRoute) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if r.onServe != nil {
+		r.onServe(req)
+	}
+	w.WriteHeader(http.StatusOK)
+}

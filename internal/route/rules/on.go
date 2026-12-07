@@ -729,6 +729,11 @@ func (on *RuleOn) Parse(v string) error {
 	return errs.Error()
 }
 
+// Phase reports the phase required by the matcher.
+func (on *RuleOn) Phase() PhaseFlag {
+	return on.phase
+}
+
 func (on *RuleOn) String() string {
 	return on.raw
 }

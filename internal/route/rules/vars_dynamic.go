@@ -17,6 +17,10 @@ const (
 	VarForm           = "form"
 	VarPostForm       = "postform"
 	VarRedacted       = "redacted"
+	VarURLPath        = "url_path"
+	VarURLRequestURI  = "url_request_uri"
+	VarURLHost        = "url_host"
+	VarURLScheme      = "url_scheme"
 )
 
 type dynamicVarGetter struct {
@@ -198,6 +202,86 @@ var dynamicVarSubsMap = map[string]dynamicVarGetter{
 			return strutils.Redact(args[0]), nil
 		},
 	},
+	// URL component variables parse their single argument as a URL. The argument is
+	// expanded by expandArgs first, so they compose with e.g. $resp_header(Location).
+	VarURLPath: {
+		help: Help{
+			command: "$" + VarURLPath,
+			description: makeLines(
+				"Escaped path component of a URL.",
+				"Keeps percent-encoding as written, so %2F stays distinct from a path separator.",
+				"An argument starting with '$' is expanded first, then parsed as a URL.",
+				"Returns an empty string when the argument is empty or not a valid URL.",
+				"A URL with an authority or opaque part but no path yields '/'.",
+				"$"+VarURLPath+"($resp_header(Location))",
+				"$"+VarURLPath+"(https://upstream:8080/a%2Fb/c)",
+			),
+			args: helpArgs(
+				helpArg{"url", "URL text or the output of another variable expression."},
+			),
+		},
+		phase: PhaseNone,
+		get:   urlVarGet(URLPath),
+	},
+	VarURLRequestURI: {
+		help: Help{
+			command: "$" + VarURLRequestURI,
+			description: makeLines(
+				"Request URI of a URL: path and query for hierarchical URLs, opaque part otherwise.",
+				"Keeps percent-encoding and drops the fragment.",
+				"An argument starting with '$' is expanded first, then parsed as a URL.",
+				"Returns an empty string when the argument is empty or not a valid URL.",
+				"$"+VarURLRequestURI+"($resp_header(Location))",
+				"$"+VarURLRequestURI+"(https://upstream:8080/a%2Fb/c?x=1)",
+			),
+			args: helpArgs(
+				helpArg{"url", "URL text or the output of another variable expression."},
+			),
+		},
+		phase: PhaseNone,
+		get:   urlVarGet(URLRequestURI),
+	},
+	VarURLHost: {
+		help: Help{
+			command: "$" + VarURLHost,
+			description: makeLines(
+				"Host of a URL, including the port when present.",
+				"An argument starting with '$' is expanded first, then parsed as a URL.",
+				"Returns an empty string when the argument is empty or not a valid URL; path-relative references yield an empty string, protocol-relative references yield their host.",
+				"$"+VarURLHost+"($resp_header(Location))",
+			),
+			args: helpArgs(
+				helpArg{"url", "URL text or the output of another variable expression."},
+			),
+		},
+		phase: PhaseNone,
+		get:   urlVarGet(URLHost),
+	},
+	VarURLScheme: {
+		help: Help{
+			command: "$" + VarURLScheme,
+			description: makeLines(
+				"Scheme of a URL.",
+				"An argument starting with '$' is expanded first, then parsed as a URL.",
+				"Returns an empty string when the argument is empty, not a valid URL, or a relative reference (including protocol-relative).",
+				"$"+VarURLScheme+"($resp_header(Location))",
+			),
+			args: helpArgs(
+				helpArg{"url", "URL text or the output of another variable expression."},
+			),
+		},
+		phase: PhaseNone,
+		get:   urlVarGet(URLScheme),
+	},
+}
+
+func urlVarGet(fn func(string) string) func([]string, *httputils.ResponseModifier, *http.Request) (string, error) {
+	return func(args []string, _ *httputils.ResponseModifier, _ *http.Request) (string, error) {
+		if len(args) != 1 {
+			return "", ErrExpectOneArg
+		}
+		return fn(args[0]), nil
+	}
 }
 
 func getValueByKeyAtIndex[Values http.Header | url.Values](values Values, key string, index int) (string, error) {

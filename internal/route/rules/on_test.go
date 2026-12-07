@@ -481,6 +481,19 @@ func TestOnPathMatchesCanonicalRequestPath(t *testing.T) {
 	expect.False(t, trailingSlash.Check(w, req), "/admin")
 }
 
+func TestOnCompoundOrPhase(t *testing.T) {
+	// A compound OR takes the union of its branches, so a request-phase branch
+	// keeps the rule pre-phase while a response-phase branch makes it post-phase.
+	var phaseNone RuleOn
+	expect.NoError(t, phaseNone.Parse("path /health | path /status"))
+	expect.Equal(t, PhaseNone, phaseNone.Phase())
+	expect.False(t, phaseNone.Phase().IsPostRule())
+
+	var phasePost RuleOn
+	expect.NoError(t, phasePost.Parse("path /health | status 3xx"))
+	expect.True(t, phasePost.Phase().IsPostRule())
+}
+
 func TestOnRemoteHost(t *testing.T) {
 	records := map[string][]string{"dino.dyndns.example": {"203.0.113.7", "2001:db8::7"}}
 	hostaddr.UseStaticRecordsForTest(t, records)

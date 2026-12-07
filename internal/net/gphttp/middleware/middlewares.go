@@ -71,6 +71,10 @@ func init() {
 			ValidateAddressSets: middleware.ValidateAddressSetReferences,
 		}, nil
 	})
+
+	// A route that receives a request through the "route" rule action must evaluate
+	// its own middlewares instead of inheriting the source route's consumed markers.
+	rules.InitRouteOverlayCleaner(WithoutConsumedRouteOverlays)
 }
 
 func hasRequestPhase(impl any) bool {

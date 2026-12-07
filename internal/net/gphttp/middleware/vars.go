@@ -3,26 +3,31 @@ package middleware
 import (
 	"net"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/yusing/godoxy/internal/route/rules"
 	"github.com/yusing/godoxy/internal/route/routes"
 )
 
 type (
 	reqVarGetter  func(*http.Request) string
 	respVarGetter func(*http.Response) string
-)
-
-var (
-	reArg        = regexp.MustCompile(`\$arg\([\w-_]+\)`)
-	reReqHeader  = regexp.MustCompile(`\$header\([\w-]+\)`)
-	reRespHeader = regexp.MustCompile(`\$resp_header\([\w-]+\)`)
-	reStatic     = regexp.MustCompile(`\$[\w_]+`)
+	// varFuncGetter resolves a "$name(arg, ...)" call after its args are expanded.
+	// A false second return keeps the original text.
+	varFuncGetter func(req *http.Request, resp *http.Response, args []string) (string, bool)
 )
 
 const (
+	VarArg        = "$arg"
+	VarHeader     = "$header"
+	VarRespHeader = "$resp_header"
+
+	VarURLPath       = "$url_path"
+	VarURLRequestURI = "$url_request_uri"
+	VarURLHost       = "$url_host"
+	VarURLScheme     = "$url_scheme"
+
 	VarRequestMethod      = "$req_method"
 	VarRequestScheme      = "$req_scheme"
 	VarRequestHost        = "$req_host"
@@ -122,52 +127,214 @@ var staticRespVarSubsMap = map[string]respVarGetter{
 	VarRespStatusCode:  func(resp *http.Response) string { return strconv.Itoa(resp.StatusCode) },
 }
 
+// funcVarSubsMap holds "$name(arg, ...)" resolvers keyed by "$name".
+var funcVarSubsMap = map[string]varFuncGetter{
+	VarArg: func(req *http.Request, _ *http.Response, args []string) (string, bool) {
+		if req == nil || req.URL == nil || len(args) != 1 {
+			return "", false
+		}
+		for k, v := range req.URL.Query() {
+			if len(v) == 0 || !strings.EqualFold(k, args[0]) {
+				continue
+			}
+			return v[0], true
+		}
+		return "", true
+	},
+	VarHeader: func(req *http.Request, _ *http.Response, args []string) (string, bool) {
+		if req == nil || len(args) != 1 {
+			return "", false
+		}
+		return req.Header.Get(http.CanonicalHeaderKey(args[0])), true
+	},
+	VarRespHeader: func(_ *http.Request, resp *http.Response, args []string) (string, bool) {
+		if resp == nil || len(args) != 1 {
+			return "", false
+		}
+		return resp.Header.Get(http.CanonicalHeaderKey(args[0])), true
+	},
+	VarURLPath:       urlVarFunc(rules.URLPath),
+	VarURLRequestURI: urlVarFunc(rules.URLRequestURI),
+	VarURLHost:       urlVarFunc(rules.URLHost),
+	VarURLScheme:     urlVarFunc(rules.URLScheme),
+}
+
+func urlVarFunc(fn func(string) string) varFuncGetter {
+	return func(_ *http.Request, _ *http.Response, args []string) (string, bool) {
+		if len(args) != 1 {
+			return "", false
+		}
+		return fn(args[0]), true
+	}
+}
+
+// varReplace expands the "$..." variables in s.
+// Unresolvable constructs are kept verbatim, as callers have no error channel.
 func varReplace(req *http.Request, resp *http.Response, s string) string {
-	if req != nil {
-		// Replace query parameters
-		s = reArg.ReplaceAllStringFunc(s, func(match string) string {
-			name := match[5 : len(match)-1]
-			for k, v := range req.URL.Query() {
-				if strings.EqualFold(k, name) {
-					return v[0]
+	if strings.IndexByte(s, '$') < 0 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	expandVars(&b, req, resp, s)
+	return b.String()
+}
+
+// expandVars expands every "$..." construct in s into b.
+// It reports false when a construct could not be resolved, and still writes its
+// original text so callers can decide what to do with it.
+func expandVars(b *strings.Builder, req *http.Request, resp *http.Response, s string) (ok bool) {
+	ok = true
+	for i := 0; i < len(s); {
+		if s[i] != '$' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		nameEnd := i + 1
+		for nameEnd < len(s) && isVarNameChar(s[nameEnd]) {
+			nameEnd++
+		}
+		if nameEnd == i+1 {
+			// no name after "$": literal
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		token := s[i:nameEnd]
+
+		if nameEnd < len(s) && s[nameEnd] == '(' {
+			if getter, known := funcVarSubsMap[token]; known {
+				args, end, argsOK := scanArgs(s, nameEnd)
+				if !argsOK {
+					// unterminated argument list: the rest cannot be parsed either
+					b.WriteString(s[i:])
+					return false
 				}
+				val, resolved := callFunc(getter, req, resp, args)
+				if !resolved {
+					// keep the whole "$name(...)" text
+					b.WriteString(s[i:end])
+					i = end
+					ok = false
+					continue
+				}
+				b.WriteString(val)
+				i = end
+				continue
 			}
-			return ""
-		})
+			// static vars never take parentheses, they stay literal text
+		}
 
-		// Replace request headers
-		s = reReqHeader.ReplaceAllStringFunc(s, func(match string) string {
-			header := http.CanonicalHeaderKey(match[8 : len(match)-1])
-			return req.Header.Get(header)
-		})
+		if val, resolved := resolveStatic(req, resp, token); resolved {
+			b.WriteString(val)
+			i = nameEnd
+			continue
+		}
+
+		b.WriteString(token)
+		i = nameEnd
+		ok = false
 	}
+	return ok
+}
 
-	if resp != nil {
-		// Replace response headers
-		s = reRespHeader.ReplaceAllStringFunc(s, func(match string) string {
-			header := http.CanonicalHeaderKey(match[13 : len(match)-1])
-			return resp.Header.Get(header)
-		})
+// callFunc expands the args of a function call and resolves it.
+func callFunc(getter varFuncGetter, req *http.Request, resp *http.Response, args []string) (string, bool) {
+	expanded := make([]string, len(args))
+	for i, arg := range args {
+		var b strings.Builder
+		b.Grow(len(arg))
+		if !expandVars(&b, req, resp, arg) {
+			return "", false
+		}
+		expanded[i] = b.String()
 	}
+	return getter(req, resp, expanded)
+}
 
-	// Replace static variables
+// resolveStatic looks up an exact static var name.
+// A nil req or resp disables its table, so the name stays literal.
+func resolveStatic(req *http.Request, resp *http.Response, token string) (string, bool) {
 	if req != nil {
-		s = reStatic.ReplaceAllStringFunc(s, func(match string) string {
-			if fn, ok := staticReqVarSubsMap[match]; ok {
-				return fn(req)
-			}
-			return match
-		})
+		if getter, ok := staticReqVarSubsMap[token]; ok {
+			return getter(req), true
+		}
 	}
-
 	if resp != nil {
-		s = reStatic.ReplaceAllStringFunc(s, func(match string) string {
-			if fn, ok := staticRespVarSubsMap[match]; ok {
-				return fn(resp)
-			}
-			return match
-		})
+		if getter, ok := staticRespVarSubsMap[token]; ok {
+			return getter(resp), true
+		}
 	}
+	return "", false
+}
 
-	return s
+// scanArgs parses the parenthesized argument list starting at s[i] == '('.
+// Args are comma separated, may be wrapped in ", ' or ` and may contain nested
+// parentheses. It returns the args, the index just past ')' and whether the list
+// is well formed.
+func scanArgs(s string, i int) (args []string, end int, ok bool) {
+	var (
+		quote   byte
+		depth   int
+		started bool
+		arg     strings.Builder
+	)
+	flush := func() {
+		args = append(args, arg.String())
+		arg.Reset()
+		started = false
+	}
+	i++ // skip '('
+	for ; i < len(s); i++ {
+		ch := s[i]
+		switch {
+		case quote != 0:
+			if ch == quote {
+				// a quote closing a nested call's string is data for the inner
+				// parser, only quotes of this argument list are removed
+				if depth > 0 {
+					arg.WriteByte(ch)
+				}
+				quote = 0
+			} else {
+				arg.WriteByte(ch)
+			}
+		case ch == '"' || ch == '\'' || ch == '`':
+			// inside a nested call the quote belongs to it, keep it verbatim
+			if depth > 0 {
+				arg.WriteByte(ch)
+			}
+			quote = ch
+			started = true
+		case ch == '(':
+			depth++
+			arg.WriteByte(ch)
+			started = true
+		case ch == ')':
+			if depth == 0 {
+				if started {
+					flush()
+				}
+				return args, i + 1, true
+			}
+			depth--
+			arg.WriteByte(ch)
+			started = true
+		case ch == ',' && depth == 0:
+			if started {
+				flush()
+			}
+		case depth == 0 && (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'):
+			// skip whitespace outside quotes
+		default:
+			arg.WriteByte(ch)
+			started = true
+		}
+	}
+	return nil, 0, false
+}
+
+func isVarNameChar(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
 }

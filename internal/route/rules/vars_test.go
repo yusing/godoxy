@@ -172,6 +172,14 @@ func TestExtractArgs(t *testing.T) {
 			funcName: "header",
 			wantErr:  true,
 		},
+		{
+			// "/p$url_path/(a)": the '(' belongs to the literal, not to the call.
+			name:     "parenthesis not directly after name",
+			src:      "/p$url_path/(a)",
+			startPos: 3,
+			funcName: "url_path",
+			wantErr:  true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -818,6 +826,16 @@ func TestNeedExpandVars(t *testing.T) {
 			name:  "mixed content",
 			input: "Method: $req_method",
 			want:  true,
+		},
+		{
+			name:  "digit after dollar",
+			input: "/v1$2",
+			want:  false,
+		},
+		{
+			name:  "digit sequence after dollar",
+			input: "/pricing$99",
+			want:  false,
 		},
 	}
 
