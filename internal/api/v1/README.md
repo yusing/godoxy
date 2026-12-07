@@ -131,8 +131,12 @@ the `Authorization` header over HTTPS. Do not put it in URLs or route config.
 Restart GoDoxy after changing or removing it to rotate or revoke access.
 
 The token permits only plain HTTP `GET /api/v1/route/list` (including the
-`provider` query filter) and `GET /api/v1/route/{which}`. These responses expose
-route configuration, so share the credential only with trusted clients.
+`provider` query filter) and `GET /api/v1/route/{which}`. Responses served to
+read-only bearer tokens omit sensitive route configuration (`middlewares`,
+`rules`, `access_log`, and `container.labels`) and strip embedded userinfo
+credentials from `docker_cfg.url` fields (`container`, `idlewatcher.docker`,
+and `container.idlewatcher_config.docker`), while admin browser sessions
+continue to receive the full unredacted payload.
 All other endpoints, writes, and protocol upgrades are denied, including
 `GET /api/v1/cert/renew` and route-list WebSockets. New endpoints are denied
 until explicitly audited and allowed. No token management UI or database is used.

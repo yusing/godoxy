@@ -7,11 +7,12 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	routeApi "github.com/yusing/godoxy/internal/api/v1/route"
 	"github.com/yusing/godoxy/internal/env"
 	apitypes "github.com/yusing/goutils/apitypes"
 )
 
-const readOnlyBearerKey = "godoxy.readOnlyBearer"
+const readOnlyBearerKey = routeApi.ReadOnlyBearerKey
 
 // readOnlyBearerMiddleware owns API-only machine credentials. Construct it only
 // for authenticated handlers, never for local_api or disabled authentication.

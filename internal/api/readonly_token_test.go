@@ -12,9 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/yusing/godoxy/internal/auth"
 	"github.com/yusing/godoxy/internal/common"
+	"github.com/yusing/godoxy/internal/docker"
 	"github.com/yusing/godoxy/internal/entrypoint"
+	idlewatcher "github.com/yusing/godoxy/internal/idlewatcher/runtime"
 	"github.com/yusing/godoxy/internal/logging/accesslog"
 	"github.com/yusing/godoxy/internal/route"
+	"github.com/yusing/godoxy/internal/route/rules"
+	"github.com/yusing/godoxy/internal/types"
 	"github.com/yusing/goutils/task"
 )
 
@@ -202,6 +206,103 @@ func TestExplainAPIAuthentication(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			require.Equal(t, tc.want, rec.Code, rec.Body.String())
+		})
+	}
+}
+
+func TestReadOnlyBearerRedactsRouteSecrets(t *testing.T) {
+	t.Setenv("GODOXY_API_READONLY_TOKEN", "machine-test-credential")
+	handler := newAuthenticatedHandler(t)
+	parent := task.GetTestTask(t)
+	ep := entrypoint.NewEntrypoint(parent, nil)
+	entrypoint.SetCtx(parent, ep)
+
+	var routeRules rules.Rules
+	require.NoError(t, routeRules.Parse("header X-Secret top-secret-matcher {\n  pass\n}"))
+
+	secretRoute := &route.Route{
+		Alias: "secret-app",
+		Rules: routeRules,
+		Middlewares: map[string]types.LabelMap{
+			"oidc":           {"client_secret": "oidc-super-secret"},
+			"modify_request": {"set_headers": map[string]any{"Authorization": "Bearer upstream-secret"}},
+			"crowdsec":       {"api_key": "crowdsec-secret-key"},
+			"hcaptcha":       {"secret": "hcaptcha-secret-val"},
+		},
+		AccessLog: &accesslog.RequestLoggerConfig{Path: "/var/log/secret-access.log"},
+		Idlewatcher: &idlewatcher.IdlewatcherConfig{
+			IdlewatcherProviderConfig: idlewatcher.IdlewatcherProviderConfig{
+				Docker: &idlewatcher.DockerConfig{
+					ContainerID:   "cid-1",
+					ContainerName: "secret-ctr",
+					DockerCfg:     types.DockerProviderConfig{URL: "https://idwuser:idwpass@docker.internal:2376"},
+				},
+			},
+		},
+		Metadata: route.Metadata{
+			Container: &docker.Container{
+				Image:         &docker.Image{Name: "nginx"},
+				ContainerID:   "cid-1",
+				ContainerName: "secret-ctr",
+				DockerCfg:     types.DockerProviderConfig{URL: "https://ctruser:ctrpass@docker.internal:2376"},
+				ActualLabels:  map[string]string{"proxy.secret": "label-secret-value"},
+				IdlewatcherConfig: &idlewatcher.IdlewatcherConfig{
+					IdlewatcherProviderConfig: idlewatcher.IdlewatcherProviderConfig{
+						Docker: &idlewatcher.DockerConfig{
+							ContainerID:   "cid-1",
+							ContainerName: "secret-ctr",
+							DockerCfg:     types.DockerProviderConfig{URL: "https://nesteduser:nestedpass@docker.internal:2376"},
+						},
+					},
+				},
+			},
+		},
+	}
+	ep.ExcludedRoutes().Add(secretRoute)
+
+	secrets := []string{
+		"oidc-super-secret",
+		"upstream-secret",
+		"crowdsec-secret-key",
+		"hcaptcha-secret-val",
+		"top-secret-matcher",
+		"/var/log/secret-access.log",
+		"label-secret-value",
+		"idwuser", "idwpass",
+		"ctruser", "ctrpass",
+		"nesteduser", "nestedpass",
+	}
+
+	for _, path := range []string{"/api/v1/route/list", "/api/v1/route/secret-app"} {
+		t.Run("readonly "+path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path, nil).WithContext(parent.Context())
+			req.Header.Set("Authorization", "Bearer machine-test-credential")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			body := rec.Body.String()
+			assert.Contains(t, body, `"alias":"secret-app"`)
+			assert.Contains(t, body, "https://docker.internal:2376")
+			for _, secret := range secrets {
+				assert.NotContains(t, body, secret)
+			}
+		})
+	}
+
+	session := &http.Cookie{Name: "godoxy_token", Value: issueSessionToken(t)}
+	for _, path := range []string{"/api/v1/route/list", "/api/v1/route/secret-app"} {
+		t.Run("admin session "+path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path, nil).WithContext(parent.Context())
+			req.AddCookie(session)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			body := rec.Body.String()
+			assert.Contains(t, body, "oidc-super-secret")
+			assert.Contains(t, body, "top-secret-matcher")
+			assert.Contains(t, body, "/var/log/secret-access.log")
+			assert.Contains(t, body, "label-secret-value")
+			assert.Contains(t, body, "ctruser:ctrpass@docker.internal:2376")
 		})
 	}
 }
