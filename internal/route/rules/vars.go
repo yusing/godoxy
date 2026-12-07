@@ -235,15 +235,28 @@ func extractArgs(src string, i int, funcName string) (args []string, nextIdx int
 			continue
 		}
 
-		// Nested function call: $func(...) as an argument
+		// Nested function call: $func(...) as an argument.
+		// A leading '$' is only a nested call when a variable name is directly
+		// followed by '('; otherwise it starts a bare variable token such as
+		// "$req_uri", which expandArgs expands later.
 		if ch == '$' && arg.Len() == 0 {
-			// Capture the entire $func(...) expression as a raw argument token
-			nestedEnd, nestedErr := extractNestedFuncExpr(src, nextIdx)
-			if nestedErr != nil {
-				return nil, 0, nestedErr
+			nameEnd := nextIdx + 1
+			for nameEnd < len(src) && validVarNameCharset[src[nameEnd]] {
+				nameEnd++
 			}
-			args = append(args, src[nextIdx:nestedEnd+1])
-			nextIdx = nestedEnd + 1
+			if nameEnd > nextIdx+1 && nameEnd < len(src) && src[nameEnd] == '(' {
+				// Capture the entire $func(...) expression as a raw argument token
+				nestedEnd, nestedErr := extractNestedFuncExpr(src, nextIdx)
+				if nestedErr != nil {
+					return nil, 0, nestedErr
+				}
+				args = append(args, src[nextIdx:nestedEnd+1])
+				nextIdx = nestedEnd + 1
+				continue
+			}
+			// Not a nested call: keep the '$' as a regular argument character.
+			arg.WriteByte(ch)
+			nextIdx++
 			continue
 		}
 

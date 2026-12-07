@@ -336,7 +336,10 @@ var commands = map[string]struct {
 				"Redirect request to another URL, e.g.:",
 				helpExample(CommandRedirect, "https://example.com"),
 				"Request variables are expanded at request time, e.g.:",
-				helpExample(CommandRedirect, "/v2$req_path"),
+				helpExample(CommandRedirect, "/v2$req_uri"),
+				"$req_uri keeps percent-encoding and the query string, while $req_path is the decoded path.",
+				"A literal '$' in the target is parsed as '$$' first, so write it as '%24', e.g.:",
+				helpExample(CommandRedirect, "/store/%24price"),
 			),
 			args: helpArgs(
 				helpArg{"to", "the url to redirect to, can be relative or absolute URL"},
@@ -768,7 +771,17 @@ type (
 // the same shape a static target would have: an absolute HTTP(S) URL, or a
 // root-relative path. Protocol-relative and non-HTTP schemes are rejected so a
 // template can not turn request data into an open redirect.
+//
+// Backslashes and control characters are rejected as well: browsers normalize
+// "/\host" to "//host", and control characters may be stripped or reinterpreted
+// before the target is parsed.
 func validateDynamicRedirectTarget(target string) error {
+	if strings.ContainsRune(target, '\\') {
+		return ErrInvalidArguments.Withf("target must not contain a backslash")
+	}
+	if i := strings.IndexFunc(target, isRedirectControlChar); i != -1 {
+		return ErrInvalidArguments.Withf("target must not contain control character 0x%02x at position %d", target[i], i)
+	}
 	u, err := nettypes.ParseURL(target)
 	if err != nil {
 		return ErrInvalidArguments.With(err)
@@ -776,6 +789,9 @@ func validateDynamicRedirectTarget(target string) error {
 	if u.Scheme != "" {
 		if u.Scheme != "http" && u.Scheme != "https" {
 			return ErrInvalidArguments.Withf("unsupported scheme %q", u.Scheme)
+		}
+		if u.Host == "" {
+			return ErrInvalidArguments.Withf("http(s) target must include a host")
 		}
 		return nil
 	}
@@ -785,7 +801,19 @@ func validateDynamicRedirectTarget(target string) error {
 	if !strings.HasPrefix(u.Path, "/") {
 		return ErrInvalidArguments.Withf("relative target must start with '/'")
 	}
+	// Normalize before the final shape check so dot segments and repeated
+	// slashes can not produce a network-path reference.
+	cleaned := path.Clean(u.Path)
+	if !strings.HasPrefix(cleaned, "/") || strings.HasPrefix(cleaned, "//") {
+		return ErrInvalidArguments.Withf("target path %q must be rooted at a single '/'", cleaned)
+	}
 	return nil
+}
+
+// isRedirectControlChar reports whether r is a control character that must not
+// appear in a redirect target.
+func isRedirectControlChar(r rune) bool {
+	return r < 0x20 || r == 0x7f
 }
 
 // Parse implements strutils.Parser.

@@ -110,6 +110,35 @@ func TestVarReplaceURLComponents(t *testing.T) {
 	}
 }
 
+func TestVarReplaceNestedQuotedArgs(t *testing.T) {
+	req := newVarsTestRequest(t, "https://entry.example/", nil)
+	resp := newVarsTestResponse("/dir/")
+
+	tests := []struct {
+		name string
+		expr string
+		want string
+	}{
+		{
+			// the inner call keeps its quotes, so the comma stays one argument
+			name: "nested_call_keeps_inner_quotes",
+			expr: "$url_path($url_request_uri(\"https://origin.example/a,b\"))",
+			want: "/a,b",
+		},
+		{
+			// quotes of the outer argument list are still stripped
+			name: "outer_quotes_still_stripped",
+			expr: "$url_path(\"https://origin.example/a,b\")",
+			want: "/a,b",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expect.Equal(t, varReplace(req, resp, tt.expr), tt.want)
+		})
+	}
+}
+
 func TestVarReplaceRelativeLocation(t *testing.T) {
 	req := newVarsTestRequest(t, "https://entry.example/", nil)
 	resp := newVarsTestResponse("/dir/")

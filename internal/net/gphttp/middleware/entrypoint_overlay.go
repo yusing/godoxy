@@ -32,10 +32,15 @@ var ErrNoEntrypointRouteOverlay = errors.New("no entrypoint route overlay")
 // name is the logical chain name passed to [BuildMiddlewareFromChainRaw].
 //
 // It returns [ErrNoEntrypointRouteOverlay] when entrypointDefs or routeMiddlewares is empty, or when no
-// route bypass was merged into any entrypoint definition. On success, ConsumedBypass lists normalized
-// middleware names whose bypass was applied; ConsumedMiddlewares lists names whose route options contained
-// only "bypass", so downstream handling can treat those overlay-only route entries as fully satisfied.
-// Route middleware entries with additional options still run at route scope after promotion.
+// route bypass was merged into any entrypoint definition and no bypass-only route entry was consumed
+// instead. On success, ConsumedBypass lists normalized middleware names whose bypass was applied;
+// ConsumedMiddlewares lists names whose route options contained only "bypass", so downstream handling can
+// treat those overlay-only route entries as fully satisfied.
+//
+// A bypass-only route entry whose bypass needs the response phase cannot be promoted; it is consumed
+// instead: the normalized name is recorded in ConsumedMiddlewares so the route-local instance is skipped
+// and the entrypoint middleware keeps its original configuration (e.g. its allow list). The bypass itself
+// stays unapplied. Route middleware entries with additional options still run at route scope.
 //
 // Errors wrap parse/merge failures for bypass values or route qualification.
 func BuildEntrypointRouteOverlay(
@@ -59,6 +64,15 @@ func BuildEntrypointRouteOverlay(
 			return nil, err
 		}
 		if !ok {
+			// A bypass-only entry has no route-local configuration of its own: its
+			// route instance would run with defaults (e.g. an empty allow list) and
+			// reject clients the entrypoint already allows. When the entrypoint
+			// defines the same middleware, consume the route entry so the entrypoint
+			// instance keeps serving with its original configuration. Entries with
+			// extra options still run at route scope.
+			if isBypassOnlyOptions(routeOpts) && hasEffectiveDefWithUse(effectiveDefs, routeMiddlewareName) {
+				consumedMiddlewares = recordConsumedRouteMiddleware(consumedMiddlewares, routeMiddlewareName)
+			}
 			continue
 		}
 
@@ -79,7 +93,7 @@ func BuildEntrypointRouteOverlay(
 		)
 	}
 
-	if !promotedAny {
+	if !promotedAny && len(consumedMiddlewares) == 0 {
 		return nil, ErrNoEntrypointRouteOverlay
 	}
 
@@ -115,10 +129,11 @@ func buildPromotedRouteBypass(routeName, routeMiddlewareName string, routeOpts O
 	// instance applies it as written.
 	for _, rule := range routeBypass {
 		if rule.Phase().IsPostRule() {
+			// RuleOn.String() returns the raw rule text, which may embed literal
+			// secrets; keep the rule out of the log.
 			log.Warn().
 				Str("route", routeName).
 				Str("middleware", routeMiddlewareName).
-				Str("rule", rule.String()).
 				Msg("bypass rule needs the response phase; keeping the bypass at route scope")
 			return nil, false, nil
 		}
@@ -153,6 +168,29 @@ func mergePromotedBypassIntoEffectiveDefs(effectiveDefs []map[string]any, routeM
 	return matched, nil
 }
 
+// hasEffectiveDefWithUse reports whether defs contains a middleware definition whose normalized "use"
+// name matches the normalized useName. The comparison mirrors the one used by
+// [mergePromotedBypassIntoEffectiveDefs].
+func hasEffectiveDefWithUse(defs []map[string]any, useName string) bool {
+	target := strutils.ToLowerNoSnake(useName)
+	for _, def := range defs {
+		use, _ := def["use"].(string)
+		if strutils.ToLowerNoSnake(use) == target {
+			return true
+		}
+	}
+	return false
+}
+
+// recordConsumedRouteMiddleware marks the normalized route middleware name as consumed by the overlay.
+func recordConsumedRouteMiddleware(consumedMiddlewares map[string]struct{}, routeMiddlewareName string) map[string]struct{} {
+	if consumedMiddlewares == nil {
+		consumedMiddlewares = make(map[string]struct{})
+	}
+	consumedMiddlewares[strutils.ToLowerNoSnake(routeMiddlewareName)] = struct{}{}
+	return consumedMiddlewares
+}
+
 func recordPromotedRouteOverlayConsumption(
 	consumedBypass map[string]struct{},
 	consumedMiddlewares map[string]struct{},
@@ -168,11 +206,7 @@ func recordPromotedRouteOverlayConsumption(
 	if !isBypassOnlyOptions(routeOpts) {
 		return consumedBypass, consumedMiddlewares
 	}
-	if consumedMiddlewares == nil {
-		consumedMiddlewares = make(map[string]struct{})
-	}
-	consumedMiddlewares[normalizedName] = struct{}{}
-	return consumedBypass, consumedMiddlewares
+	return consumedBypass, recordConsumedRouteMiddleware(consumedMiddlewares, routeMiddlewareName)
 }
 
 // promotedClientIPOrderWarnings returns client IP order warnings that only the

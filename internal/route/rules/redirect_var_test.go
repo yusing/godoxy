@@ -81,6 +81,11 @@ func TestRedirectVar_RejectsUnsafeExpandedTarget(t *testing.T) {
 		{"protocol_relative", "//evil.example/x", http.StatusInternalServerError, ""},
 		{"non_http_scheme", "javascript:alert(1)", http.StatusInternalServerError, ""},
 		{"relative_without_slash", "relative/path", http.StatusInternalServerError, ""},
+		{"backslash", "/\\evil.example/x", http.StatusInternalServerError, ""},
+		{"control_character_nul", "/ok\x00evil", http.StatusInternalServerError, ""},
+		{"control_character_del", "/ok\x7fevil", http.StatusInternalServerError, ""},
+		{"https_without_host", "https:", http.StatusInternalServerError, ""},
+		{"http_without_host", "http:/path", http.StatusInternalServerError, ""},
 		{"absolute_https", "https://entry.example/ok", http.StatusTemporaryRedirect, "https://entry.example/ok"},
 		{"root_relative", "/ok", http.StatusTemporaryRedirect, "/ok"},
 	}
@@ -103,6 +108,41 @@ path /go {
 			assert.Equal(t, tc.wantLocation, w.Header().Get("Location"))
 		})
 	}
+}
+
+func TestRedirectVar_BareStaticVarAsFuncArg(t *testing.T) {
+	// A bare static request variable must be accepted as a function argument;
+	// the escaped path is preserved through the expansion.
+	var rules Rules
+	require.NoError(t, rules.Parse(`
+path glob(/docs/*) {
+  set resp_header X-Path $url_path($req_uri)
+}`))
+
+	handler := rules.BuildHandler(mockUpstream(http.StatusOK, "ok"))
+	req := httptest.NewRequest(http.MethodGet, "http://entry.example/docs/report%3Ffinal?x=1", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "/docs/report%3Ffinal", w.Header().Get("X-Path"))
+}
+
+func TestRedirectVar_EscapedRequestURI(t *testing.T) {
+	// $req_uri keeps percent-encoding and the query string.
+	var rules Rules
+	require.NoError(t, rules.Parse(`
+path glob(/docs/*) {
+  redirect /v2$req_uri
+}`))
+
+	handler := rules.BuildHandler(mockUpstream(http.StatusOK, "should not be called"))
+	req := httptest.NewRequest(http.MethodGet, "http://entry.example/docs/report%3Ffinal?x=1", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusTemporaryRedirect, w.Code)
+	assert.Equal(t, "/v2/docs/report%3Ffinal?x=1", w.Header().Get("Location"))
 }
 
 func TestRuleRewriteLocationComposition(t *testing.T) {

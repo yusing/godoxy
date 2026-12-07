@@ -2,7 +2,10 @@ package middleware
 
 import (
 	"bytes"
+	"net"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -10,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/yusing/godoxy/internal/route/routes"
 	"github.com/yusing/godoxy/internal/route/rules"
+	"github.com/yusing/goutils/http/reverseproxy"
 )
 
 func TestBuildEntrypointRouteOverlayReturnsSentinelWhenNoPromotionOccurs(t *testing.T) {
@@ -39,6 +43,26 @@ func TestBuildEntrypointRouteOverlayReturnsSentinelWhenNoPromotionOccurs(t *test
 			}},
 			"test-route",
 			nil,
+		)
+
+		require.Nil(t, overlay)
+		require.ErrorIs(t, err, ErrNoEntrypointRouteOverlay)
+	})
+
+	t.Run("bypass_only_without_matching_entrypoint_middleware", func(t *testing.T) {
+		// The entrypoint does not define cidr_whitelist, so the bypass-only entry
+		// must not be consumed: it still has to run at route scope.
+		overlay, err := BuildEntrypointRouteOverlay(
+			"entrypoint",
+			[]map[string]any{{
+				"use": "ModifyResponse",
+			}},
+			"test-route",
+			map[string]OptionsRaw{
+				"cidr_whitelist": {
+					"bypass": []string{"path /health & status 3xx"},
+				},
+			},
 		)
 
 		require.Nil(t, overlay)
@@ -144,8 +168,15 @@ func TestBuildEntrypointRouteOverlaySkipsPostPhaseBypass(t *testing.T) {
 			},
 		)
 
-		require.Nil(t, overlay)
-		require.ErrorIs(t, err, ErrNoEntrypointRouteOverlay)
+		// The bypass needs the response phase, so nothing is promoted. Because the
+		// entry is bypass-only and the entrypoint defines ModifyResponse, the route
+		// entry is consumed instead: the route-local instance is skipped and the
+		// entrypoint instance keeps its configuration. The bypass stays unapplied.
+		require.NoError(t, err)
+		require.NotNil(t, overlay)
+		require.NotNil(t, overlay.Middleware)
+		require.Contains(t, overlay.ConsumedMiddlewares, "modifyresponse")
+		require.Empty(t, overlay.ConsumedBypass)
 	})
 
 	t.Run("request_phase_still_promoted", func(t *testing.T) {
@@ -193,13 +224,16 @@ func TestBuildEntrypointRouteOverlayLogsSkippedPromotion(t *testing.T) {
 	log.Logger = zerolog.New(&buf)
 	t.Cleanup(func() { log.Logger = original })
 
+	// set_headers keeps the entry out of the bypass-only path, so it still reaches
+	// the "skip promotion and warn" branch instead of being consumed.
 	overlay, err := BuildEntrypointRouteOverlay(
 		"entrypoint",
 		[]map[string]any{{"use": "ModifyResponse"}},
 		"test-route",
 		map[string]OptionsRaw{
 			"modify_response": {
-				"bypass": []string{"!status 3xx"},
+				"bypass":      []string{"!status 3xx"},
+				"set_headers": map[string]any{"Location": "https://entrypoint.example.com"},
 			},
 		},
 	)
@@ -211,5 +245,80 @@ func TestBuildEntrypointRouteOverlayLogsSkippedPromotion(t *testing.T) {
 	require.Contains(t, out, "response phase")
 	require.Contains(t, out, "test-route")
 	require.Contains(t, out, "modify_response")
-	require.Contains(t, out, "!status 3xx")
+	// RuleOn.String() returns the raw rule text, which may embed literal secrets
+	// (e.g. "header X-Api-Key <secret>"), so the rule must not be logged.
+	require.NotContains(t, out, "!status 3xx")
+}
+
+func TestBuildEntrypointRouteOverlayConsumesBypassOnlyResponsePhase(t *testing.T) {
+	overlay, err := BuildEntrypointRouteOverlay(
+		"entrypoint",
+		[]map[string]any{{
+			"use":   "cidr_whitelist",
+			"allow": []string{"192.168.2.0/24"},
+		}},
+		"test-route",
+		map[string]OptionsRaw{
+			"cidr_whitelist": {
+				"bypass": []string{"path /health & status 3xx"},
+			},
+		},
+	)
+
+	require.NoError(t, err)
+	require.NotNil(t, overlay)
+	require.NotNil(t, overlay.Middleware)
+	require.Contains(t, overlay.ConsumedMiddlewares, "cidrwhitelist")
+	require.Empty(t, overlay.ConsumedBypass)
+}
+
+func TestEntrypointConsumesBypassOnlyResponsePhaseOverlay(t *testing.T) {
+	target, err := url.Parse("http://example.com")
+	require.NoError(t, err)
+	rp := reverseproxy.NewReverseProxy("test-route", target, http.DefaultTransport)
+	rp.HandlerFunc = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}
+
+	routeOpts := map[string]OptionsRaw{
+		"cidr_whitelist": {
+			"bypass": []string{"path /health & status 3xx"},
+		},
+	}
+	_, err = PatchReverseProxy(rp, routeOpts)
+	require.NoError(t, err)
+
+	overlay, err := BuildEntrypointRouteOverlay(
+		"entrypoint",
+		[]map[string]any{{
+			"use":   "cidr_whitelist",
+			"allow": []string{"192.168.2.0/24"},
+		}},
+		"test-route",
+		routeOpts,
+	)
+	require.NoError(t, err)
+	require.NotNil(t, overlay)
+	require.Contains(t, overlay.ConsumedMiddlewares, "cidrwhitelist")
+	require.Empty(t, overlay.ConsumedBypass)
+
+	for _, tc := range []struct {
+		name, path, ip string
+		status         int
+	}{
+		{"allowed_client_non_bypass_path", "/private", "192.168.2.100", http.StatusOK},
+		{"disallowed_client_non_bypass_path", "/private", "203.0.113.1", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "http://test-route.example.com"+tc.path, nil)
+			req.RemoteAddr = net.JoinHostPort(tc.ip, "1234")
+			req = routes.WithRouteContext(req, fakeMiddlewareHTTPRoute{name: "test-route"})
+			rec := httptest.NewRecorder()
+			overlay.Middleware.ServeHTTP(func(w http.ResponseWriter, r *http.Request) {
+				r = WithConsumedRouteOverlays(r, overlay.ConsumedBypass, overlay.ConsumedMiddlewares)
+				rp.ServeHTTP(w, r)
+			}, rec, req)
+			require.Equal(t, tc.status, rec.Code)
+		})
+	}
 }

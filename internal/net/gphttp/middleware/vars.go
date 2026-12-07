@@ -316,11 +316,20 @@ func scanArgs(s string, i int) (args []string, end int, ok bool) {
 		switch {
 		case quote != 0:
 			if ch == quote {
+				// a quote closing a nested call's string is data for the inner
+				// parser, only quotes of this argument list are removed
+				if depth > 0 {
+					arg.WriteByte(ch)
+				}
 				quote = 0
 			} else {
 				arg.WriteByte(ch)
 			}
 		case ch == '"' || ch == '\'' || ch == '`':
+			// inside a nested call the quote belongs to it, keep it verbatim
+			if depth > 0 {
+				arg.WriteByte(ch)
+			}
 			quote = ch
 			started = true
 		case ch == '(':
