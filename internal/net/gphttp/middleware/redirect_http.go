@@ -19,7 +19,7 @@ var RedirectHTTP = NewMiddleware[redirectHTTP]()
 
 // before implements RequestModifier.
 func (m *redirectHTTP) before(w http.ResponseWriter, r *http.Request) (proceed bool) {
-	if common.ProxyHTTPSAddr == "" || r.TLS != nil {
+	if common.ProxyHTTPSAddr == "" || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		return true
 	}
 
