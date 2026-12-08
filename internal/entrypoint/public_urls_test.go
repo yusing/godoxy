@@ -127,7 +127,23 @@ func TestPublicURLConsumers(t *testing.T) {
 			} else {
 				want := tc.homepageURL
 				if want == "" {
-					want = tc.want[0]
+					isFQDN := false
+					if len(tc.domains) == 0 {
+						isFQDN = strings.Contains(tc.alias, ".")
+					} else {
+						for _, d := range tc.domains {
+							d = strings.TrimPrefix(d, ".")
+							if tc.alias == d || strings.HasSuffix(tc.alias, "."+d) {
+								isFQDN = true
+								break
+							}
+						}
+					}
+					if isFQDN {
+						want = "http://" + tc.alias
+					} else {
+						want = "http://" + tc.alias + ".caller.test:9000"
+					}
 				}
 				require.Equal(t, map[string]string{tc.alias: want}, items)
 			}

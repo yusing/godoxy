@@ -226,11 +226,13 @@ homepageMap.Add(item)
 Items can have override configurations for customization. WebUI edits live in
 the homepage jsonstore, which is flushed periodically and on shutdown.
 
-The homepage API uses the entrypoint's first configured public route URL when
-`homepage.url` is not set. Dotted short aliases receive the configured match
-domain, just like undotted short aliases. With no match domains, short aliases
-retain request-based links. Explicit route homepage URLs take precedence. See
-[the API URL contract](../api/v1/README.md#public-route-urls).
+When `homepage.url` is not set, the homepage API derives links from the incoming
+request's scheme and host (resolving the base domain from `match_domains` or by
+stripping the leading subdomain). When `match_domains` is configured, dotted
+aliases are treated as FQDNs only if they match a configured domain, so dotted
+short aliases such as `app.dev` still receive the base domain; IP and
+`localhost` requests fall back to the entrypoint's first derived public URL.
+Explicit route homepage URLs take precedence.
 
 ```go
 // GetOverride returns the effective configuration

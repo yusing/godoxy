@@ -125,6 +125,10 @@ func (ep *Entrypoint) GetServer(addr string) (HTTPServer, bool) {
 	return ep.servers.Load(addr)
 }
 
+func (ep *Entrypoint) MatchDomains() []string {
+	return ep.matchDomains
+}
+
 func (ep *Entrypoint) SetFindRouteDomains(domains []string) {
 	// Each entrypoint owns its domain policy; do not alter the runtime config.
 	domains = append([]string(nil), domains...)

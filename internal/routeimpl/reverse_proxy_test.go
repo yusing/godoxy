@@ -107,6 +107,7 @@ func (ep *testEntrypoint) ProxyProtocolPolicy() (server.ProxyProtocolPolicy, err
 }
 func (ep *testEntrypoint) DisablePoolsLog(bool) {}
 
+func (ep *testEntrypoint) MatchDomains() []string            { return nil }
 func (ep *testEntrypoint) PublicURLs(routing.Route) []string { return nil }
 
 func (ep *testEntrypoint) GetRoute(alias string) (routing.Route, bool) {

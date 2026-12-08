@@ -93,8 +93,14 @@ are included. A route with a dedicated listen port uses that HTTPS listener.
 These URLs describe configured listeners; deployments that translate external
 ports or protocols must account for that mapping separately.
 
-The homepage uses the first derived URL unless an explicit homepage URL is set.
-Short aliases without match domains retain request-based homepage links.
+The homepage API (`/api/v1/homepage/items`) derives default links from the
+incoming request's scheme and host (resolving the base domain from
+`match_domains` or by stripping the leading subdomain) so reverse-proxied and
+port-mapped deployments preserve the external URL. When `match_domains` is set,
+dotted aliases are treated as FQDNs only if they match a configured domain
+(preserving dotted short aliases such as `app.dev`); IP and `localhost`
+requests fall back to `ep.PublicURLs(r)[0]`. Explicit `homepage.url` overrides
+always take precedence.
 
 ### Handler Organization
 

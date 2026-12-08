@@ -92,6 +92,7 @@ type (
 		StartAddRoute(r Route) error
 		IterRoutes(yield func(r Route) bool)
 		NumRoutes() int
+		MatchDomains() []string
 		PublicURLs(Route) []string
 		RoutesByProvider() map[string][]Route
 		HTTPRoutes() PoolLike[HTTPRoute]

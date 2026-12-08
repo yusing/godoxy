@@ -2,6 +2,7 @@ package homepageapi
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -79,8 +80,18 @@ func HomepageItems(ep routing.Entrypoint, proto, hostname string, request *Homep
 
 	hp := homepage.NewHomepageMap(ep.HTTPRoutes().Size())
 
-	if strings.Count(hostname, ".") > 1 {
-		_, hostname, _ = strings.Cut(hostname, ".") // remove the subdomain
+	matchDomains := normalizedMatchDomains(ep.MatchDomains())
+	reqHost, reqPort := splitRequestHostPort(hostname)
+	isIPOrLocalhost := reqHost == "" || strings.EqualFold(reqHost, "localhost") || net.ParseIP(reqHost) != nil
+
+	baseHostPort := ""
+	if !isIPOrLocalhost {
+		baseHost := resolveBaseDomain(reqHost, matchDomains)
+		if reqPort != "" {
+			baseHostPort = net.JoinHostPort(baseHost, reqPort)
+		} else {
+			baseHostPort = baseHost
+		}
 	}
 
 	for _, r := range ep.HTTPRoutes().Iter {
@@ -102,14 +113,21 @@ func HomepageItems(ep routing.Entrypoint, proto, hostname string, request *Homep
 		}
 
 		if item.URL == "" {
-			if urls := ep.PublicURLs(r); len(urls) > 0 {
-				item.URL = urls[0]
+			if isIPOrLocalhost {
+				if urls := ep.PublicURLs(r); len(urls) > 0 {
+					item.URL = urls[0]
+				} else if hostname != "" {
+					if isFQDNAlias(item.Alias, matchDomains) {
+						item.URL = fmt.Sprintf("%s://%s", proto, item.Alias)
+					} else {
+						item.URL = fmt.Sprintf("%s://%s.%s", proto, item.Alias, hostname)
+					}
+				}
+			} else if isFQDNAlias(item.Alias, matchDomains) {
+				item.URL = fmt.Sprintf("%s://%s", proto, item.Alias)
+			} else {
+				item.URL = fmt.Sprintf("%s://%s.%s", proto, item.Alias, baseHostPort)
 			}
-		}
-
-		// Without configured domains, retain request-based short-alias links.
-		if hostname != "" && item.URL == "" {
-			item.URL = fmt.Sprintf("%s://%s.%s", proto, item.Alias, hostname)
 		}
 
 		// prepend protocol if not exists
@@ -139,4 +157,59 @@ func HomepageItems(ep routing.Entrypoint, proto, hostname string, request *Homep
 		return overrides.CategoryOrder[a.Name] - overrides.CategoryOrder[b.Name]
 	})
 	return ret
+}
+
+func normalizedMatchDomains(domains []string) []string {
+	if len(domains) == 0 {
+		return nil
+	}
+	normalized := make([]string, 0, len(domains))
+	for _, domain := range domains {
+		domain = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(domain)), ".")
+		if domain != "" {
+			normalized = append(normalized, domain)
+		}
+	}
+	return normalized
+}
+
+func splitRequestHostPort(hostport string) (host, port string) {
+	if first, _, ok := strings.Cut(hostport, ","); ok {
+		hostport = first
+	}
+	hostport = strings.TrimSpace(hostport)
+	if hostport == "" {
+		return "", ""
+	}
+	if h, p, err := net.SplitHostPort(hostport); err == nil {
+		return strings.TrimRight(h, "."), p
+	}
+	return strings.TrimRight(strings.Trim(hostport, "[]"), "."), ""
+}
+
+func resolveBaseDomain(reqHost string, matchDomains []string) string {
+	reqHostLower := strings.ToLower(reqHost)
+	for _, domain := range matchDomains {
+		if reqHostLower == domain || strings.HasSuffix(reqHostLower, "."+domain) {
+			return domain
+		}
+	}
+	if strings.Count(reqHost, ".") > 1 {
+		_, base, _ := strings.Cut(reqHost, ".")
+		return base
+	}
+	return reqHost
+}
+
+func isFQDNAlias(alias string, matchDomains []string) bool {
+	if len(matchDomains) == 0 {
+		return strings.Contains(alias, ".")
+	}
+	aliasLower := strings.ToLower(alias)
+	for _, domain := range matchDomains {
+		if aliasLower == domain || strings.HasSuffix(aliasLower, "."+domain) {
+			return true
+		}
+	}
+	return false
 }

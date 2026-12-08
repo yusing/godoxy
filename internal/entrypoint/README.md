@@ -504,7 +504,7 @@ Routes are managed per-entrypoint:
 
 `PublicURLs` derives public HTTP links using the entrypoint's match domains and
 the same listener addresses used to register HTTP routes. Route API responses
-and homepage links share this policy. See the
+use this policy. See the
 [API URL contract](../api/v1/README.md#public-route-urls).
 
 ```go
