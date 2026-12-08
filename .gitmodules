@@ -10,3 +10,6 @@
 [submodule "webui"]
 	path = webui
 	url = https://github.com/yusing/godoxy-webui
+[submodule "wiki"]
+	path = wiki
+	url = https://github.com/yusing/godoxy-wiki

@@ -21,6 +21,7 @@ const excludedReadmeRoots = [
   "internal/gopsutil/",
   "scripts/",
   "webui/",
+  "wiki/",
 ];
 
 function normalizeRepoUrl(raw: string) {

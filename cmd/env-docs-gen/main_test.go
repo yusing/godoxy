@@ -70,6 +70,23 @@ func TestRenderRegistryDefaultsAndDeploymentExamples(t *testing.T) {
 	}
 }
 
+func TestGenerateSkipsUninitializedWikiSubmodule(t *testing.T) {
+	root := t.TempDir()
+	// An uninitialized submodule is an empty directory.
+	if err := os.Mkdir(filepath.Join(root, "wiki"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := generate(root, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := generate(root, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, wikiPath)); !os.IsNotExist(err) {
+		t.Fatal("generate must not write into an uninitialized wiki")
+	}
+}
+
 func TestGenerateWritesDeterministicallyAndChecksDrift(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, wikiPath)), 0755); err != nil {

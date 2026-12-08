@@ -14,7 +14,7 @@ on:
       - ".env.example"
       - "compose.example.yml"
       # Root pushes record generated wiki changes as a submodule update.
-      - "webui"
+      - "wiki"
 
 permissions:
   contents: read

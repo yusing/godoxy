@@ -25,7 +25,7 @@ Root, `agent/`, `goutils/` = separate Go modules; run scoped tests from owning m
 
 ### Web frontend (`webui/`)
 
-- SvelteKit 5 + Bun + Vite + Tailwind v4 + Storybook 11 (`webui/next` branch; `webui/wiki/` removed).
+- SvelteKit 5 + Bun + Vite + Tailwind v4 + Storybook 11 (`webui/next` branch; wiki moved to root `wiki/`).
 - Routes & shell: `webui/src/routes/`, `webui/src/lib/components/shell/`, `webui/src/lib/ui/`.
 - Feature workspaces: `webui/src/lib/components/{home,routes,servers,config,playground,auth,common,form}/`.
 - API & state: generated `webui/src/lib/api.ts`, `webui/src/lib/api-client.ts`, `webui/src/lib/ws-manager.svelte.ts`, `webui/src/lib/config-session.svelte.ts`.
@@ -35,7 +35,7 @@ Root, `agent/`, `goutils/` = separate Go modules; run scoped tests from owning m
 
 ## Documentation
 
-Significant change -> refresh package `README.md` and `webui` types/schemas. Skip for ephemeral tasks (debug, repro).
+Significant change -> refresh package `README.md` and `webui` types/schemas, then `shadowtree update-wiki` to sync `wiki/` (submodule `yusing/godoxy-wiki`, served versioned at docs.godoxy.dev). Skip for ephemeral tasks (debug, repro).
 
 ## Go Patterns
 

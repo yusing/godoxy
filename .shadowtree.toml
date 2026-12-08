@@ -117,7 +117,7 @@ repo_root="pwd"
 [vars]
 repo_url="https://github.com/yusing/godoxy"
 webui_dir="{repo_root}/webui"
-docs_dir="{webui_dir}/wiki"
+docs_dir="{repo_root}/wiki"
 
 [recipes.test]
 help = "Run tests, building the embedded WebUI first when it is missing."
@@ -423,8 +423,8 @@ help = "Regenerate wiki content from package docs."
 sandboxed = false
 cmd = '''
 set -e
-if [ ! -d "{docs_dir}" ]; then
-	echo "Skipping update-wiki: {docs_dir} does not exist"
+if [ ! -d "{docs_dir}/content/docs" ]; then
+	echo "Skipping update-wiki: {docs_dir} is not checked out (git submodule update --init wiki)"
 	exit 0
 fi
 bun --bun scripts/update-wiki

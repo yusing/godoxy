@@ -17,8 +17,9 @@ on:
       - "internal/env/**"
       - "internal/notif/**"
       - "internal/serialization/**"
-      # Root pushes record frontend and wiki changes as a submodule update.
+      # Root pushes record frontend and wiki changes as submodule updates.
       - "webui"
+      - "wiki"
 
 permissions:
   contents: read

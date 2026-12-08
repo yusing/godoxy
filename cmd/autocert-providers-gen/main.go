@@ -25,9 +25,9 @@ const endMarker = "[autocert-providers-end]: #"
 var docPaths = []string{
 	"internal/autocert/README.md",
 	"internal/dnsproviders/README.md",
-	"webui/wiki/content/docs/impl/internal-autocert.mdx",
-	"webui/wiki/content/docs/impl/internal-dnsproviders.mdx",
-	"webui/wiki/content/docs/godoxy/getting-started/DNS-01-Providers.mdx",
+	"wiki/content/docs/impl/internal-autocert.mdx",
+	"wiki/content/docs/impl/internal-dnsproviders.mdx",
+	"wiki/content/docs/godoxy/getting-started/DNS-01-Providers.mdx",
 }
 
 func providerNames() []string {
@@ -173,8 +173,10 @@ func checkSchemas(root string, want []string) error {
 	return nil
 }
 
+// hasWikiDir reports whether the wiki submodule is checked out. An
+// uninitialized submodule leaves an empty wiki directory, so probe its content.
 func hasWikiDir(root string) (bool, error) {
-	info, err := os.Stat(filepath.Join(root, "webui/wiki"))
+	info, err := os.Stat(filepath.Join(root, "wiki", "content", "docs"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
@@ -198,7 +200,7 @@ func generate(root string, check bool) error {
 		return err
 	}
 	for _, path := range docPaths {
-		if !hasWiki && strings.HasPrefix(path, "webui/wiki/") {
+		if !hasWiki && strings.HasPrefix(path, "wiki/") {
 			continue
 		}
 		current, err := os.ReadFile(filepath.Join(root, path))
