@@ -238,7 +238,8 @@ async function writeImplDocToMdx(params: {
   readmeRelToDocRoute: Map<string, string>;
   dirPathToDocRoute: Map<string, string>;
   repoUrl: string;
-}) {
+  checkOnly?: boolean;
+}): Promise<boolean> {
   const {
     srcAbs,
     dstAbs,
@@ -246,8 +247,8 @@ async function writeImplDocToMdx(params: {
     readmeRelToDocRoute,
     dirPathToDocRoute,
     repoUrl,
+    checkOnly = false,
   } = params;
-  await mkdir(path.dirname(dstAbs), { recursive: true });
 
   const original = await readFile(srcAbs, "utf8");
   const current = await readFileIfExists(dstAbs);
@@ -262,19 +263,32 @@ async function writeImplDocToMdx(params: {
   );
 
   if (current === rewritten) {
-    return;
+    return false;
   }
 
+  if (checkOnly) {
+    console.error("[DRIFT] " + srcAbs + " -> " + dstAbs);
+    return true;
+  }
+
+  await mkdir(path.dirname(dstAbs), { recursive: true });
   await writeFile(dstAbs, rewritten, "utf-8");
-  console.log(`[W] ${srcAbs} -> ${dstAbs}`);
+  console.log("[W] " + srcAbs + " -> " + dstAbs);
+  return true;
 }
 
 export async function syncImplDocs(
   repoRootAbs: string,
   wikiRootAbs: string,
-): Promise<void> {
+  options: { checkOnly?: boolean } = {},
+): Promise<{ drifted: string[]; orphaned: string[] }> {
+  const checkOnly = options.checkOnly ?? false;
   const implDirAbs = path.join(wikiRootAbs, "content", "docs", "impl");
-  await mkdir(implDirAbs, { recursive: true });
+  if (!checkOnly) {
+    await mkdir(implDirAbs, { recursive: true });
+  }
+  const drifted: string[] = [];
+  const orphaned: string[] = [];
 
   const readmes = await listRepoReadmes(repoRootAbs);
   const expectedFileNames = new Set<string>();
@@ -315,26 +329,41 @@ export async function syncImplDocs(
     const srcPathAbs = path.join(repoRootAbs, readmeRel);
     const dstPathAbs = path.join(implDirAbs, docFileName);
 
-    await writeImplDocToMdx({
+    const changed = await writeImplDocToMdx({
       srcAbs: srcPathAbs,
       dstAbs: dstPathAbs,
       pkgPath,
       readmeRelToDocRoute,
       dirPathToDocRoute,
       repoUrl,
+      checkOnly,
     });
+    if (changed) {
+      drifted.push(docFileName);
+    }
 
     expectedFileNames.add(docFileName);
   }
 
   // Clean orphaned impl docs.
-  const existing = await readdir(implDirAbs, { withFileTypes: true });
+  let existing: Awaited<ReturnType<typeof readdir>> = [];
+  try {
+    existing = await readdir(implDirAbs, { withFileTypes: true });
+  } catch {
+    existing = [];
+  }
   for (const ent of existing) {
     if (!ent.isFile()) continue;
     if (!ent.name.endsWith(".mdx") && !ent.name.endsWith(".md")) continue;
     if (expectedFileNames.has(ent.name)) continue;
-    await rm(path.join(implDirAbs, ent.name), { force: true });
+    if (checkOnly) {
+      orphaned.push(ent.name);
+      console.error("[ORPHAN] " + path.join(implDirAbs, ent.name));
+    } else {
+      await rm(path.join(implDirAbs, ent.name), { force: true });
+    }
   }
+  return { drifted, orphaned };
 }
 
 async function main() {
@@ -350,7 +379,18 @@ async function main() {
     throw new Error("DOCS_DIR is not set");
   }
 
-  await syncImplDocs(repoRootAbs, wikiRootAbs);
+  const checkOnly = process.argv.includes("--check");
+  const result = await syncImplDocs(repoRootAbs, wikiRootAbs, { checkOnly });
+  if (checkOnly && (result.drifted.length > 0 || result.orphaned.length > 0)) {
+    console.error(
+      "Wiki impl docs are out of sync (" +
+        result.drifted.length +
+        " drifted, " +
+        result.orphaned.length +
+        " orphaned). Run shadowtree update-wiki to sync.",
+    );
+    process.exit(1);
+  }
 }
 
 if (import.meta.main) {

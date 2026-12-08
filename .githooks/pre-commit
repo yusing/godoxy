@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+set -eu
+
+# Fast wiki-sync gate: only runs when package READMEs are staged and wiki/ is checked out.
+staged_readmes=$(git diff --cached --name-only --diff-filter=ACMRD | grep -E '/README\.md$' | grep -Ev '^(internal/go-oidc/|internal/gopsutil/|scripts/|webui/|wiki/)' || true)
+if [ -z "$staged_readmes" ]; then
+  exit 0
+fi
+
+if [ ! -d "wiki/content/docs" ]; then
+  exit 0
+fi
+
+if ! command -v bun >/dev/null 2>&1; then
+  exit 0
+fi
+
+DOCS_DIR=wiki REPO_URL=https://github.com/yusing/godoxy bun --bun scripts/update-wiki --check

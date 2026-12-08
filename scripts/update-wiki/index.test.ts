@@ -233,4 +233,26 @@ describe("syncImplDocs", () => {
     expect(files).toContain("internal-feature.mdx");
     expect(files).not.toContain("orphan.mdx");
   });
+
+  test("checkOnly reports drift and orphans without modifying wiki files", async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "godoxy-wiki-check-"));
+    const repoRoot = path.join(tmp, "repo");
+    const wikiRoot = path.join(tmp, "wiki");
+    const pkgDir = path.join(repoRoot, "internal", "sample");
+    const implDir = path.join(wikiRoot, "content", "docs", "impl");
+    await mkdir(pkgDir, { recursive: true });
+    await mkdir(implDir, { recursive: true });
+    await writeFile(path.join(pkgDir, "README.md"), "# Sample\n\nInitial.\n", "utf8");
+    await writeFile(path.join(implDir, "orphan.mdx"), "stale", "utf8");
+
+    const before = await syncImplDocs(repoRoot, wikiRoot, { checkOnly: true });
+    expect(before.drifted).toEqual(["internal-sample.mdx"]);
+    expect(before.orphaned).toEqual(["orphan.mdx"]);
+    expect(await readdir(implDir)).toEqual(["orphan.mdx"]);
+
+    await syncImplDocs(repoRoot, wikiRoot);
+    const after = await syncImplDocs(repoRoot, wikiRoot, { checkOnly: true });
+    expect(after.drifted).toEqual([]);
+    expect(after.orphaned).toEqual([]);
+  });
 });

@@ -434,6 +434,22 @@ bun --bun scripts/update-wiki
 DOCS_DIR="{docs_dir}"
 REPO_URL="{repo_url}"
 
+[recipes.check-wiki]
+help = "Verify wiki impl docs match package READMEs without modifying files."
+sandboxed = false
+cmd = '''
+set -e
+if [ ! -d "{docs_dir}/content/docs" ]; then
+	echo "Skipping check-wiki: {docs_dir} is not checked out (git submodule update --init wiki)"
+	exit 0
+fi
+bun --bun scripts/update-wiki --check
+'''
+
+[recipes.check-wiki.env]
+DOCS_DIR="{docs_dir}"
+REPO_URL="{repo_url}"
+
 [recipes.gen-schema]
 help = "Generate WebUI config schemas."
 sandboxed = false
