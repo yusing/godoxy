@@ -26,8 +26,15 @@ type (
 	IconList []string
 	iconData map[icons.Key]*icons.Meta
 
+	// IconMetaSearch is the /api/v1/icons search result. It lists the file
+	// formats and variants explicitly rather than embedding icons.Meta, so
+	// cache-only fields such as DisplayName and Tag stay out of the response.
 	IconMetaSearch struct {
-		*icons.Meta
+		SVG   bool `json:"SVG"`
+		PNG   bool `json:"PNG"`
+		WebP  bool `json:"WebP"`
+		Light bool `json:"Light"`
+		Dark  bool `json:"Dark"`
 
 		Source icons.Source `json:"Source"`
 		Ref    string       `json:"Ref"`
@@ -58,21 +65,35 @@ func init() {
 
 func InitCache() {
 	m, migrated, err := loadIconCache(common.IconListCachePath)
+	save := migrated
 	switch {
 	case err != nil:
 		log.Error().Err(err).Msg("failed to load icons")
-	case m.Size() > 0:
-		log.Info().
-			Int("icons", m.Size()).
-			Msg("icons loaded")
-	default:
+	case m.Size() == 0:
 		if err := updateIcons(m); err != nil {
 			log.Error().Err(err).Msg("failed to update icons")
 		}
+	case missingSelfhstMetadata(m):
+		// Caches written before DisplayName and Tag were persisted lack them, so
+		// routes would get generic names and categories until the next
+		// background update. Refresh now and keep the cached list on failure.
+		log.Info().Msg("icons cache lacks selfh.st metadata, refreshing")
+		fresh := NewIconMap(xsync.WithPresize(m.Size()))
+		if err := updateIcons(fresh); err != nil {
+			log.Error().Err(err).Msg("failed to refresh icons, using cached list")
+		} else {
+			m = fresh
+			save = true
+			log.Info().Int("icons", m.Size()).Msg("icons list updated")
+		}
+	default:
+		log.Info().
+			Int("icons", m.Size()).
+			Msg("icons loaded")
 	}
-	if migrated {
+	if save {
 		if err := saveIconCache(common.IconListCachePath, m); err != nil {
-			log.Warn().Err(err).Msg("failed to migrate icons cache")
+			log.Warn().Err(err).Msg("failed to save icons cache")
 		}
 	}
 
@@ -118,6 +139,18 @@ func newIconMap(data iconData) IconMap {
 		m.Store(key, meta)
 	}
 	return m
+}
+
+// missingSelfhstMetadata reports whether any selfh.st entry lacks a display
+// name. selfh.st names every icon, so an empty one means the cache was written
+// without metadata. Tag is not checked because it is legitimately empty.
+func missingSelfhstMetadata(m IconMap) bool {
+	for key, meta := range m.Range {
+		if source, _ := key.SourceRef(); source == icons.SourceSelfhSt && meta.DisplayName == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func saveIconCache(path string, m IconMap) error {
@@ -244,9 +277,13 @@ func SearchIcons(keyword string, limit int) []*IconMetaSearch {
 		}
 
 		ranked := &IconMetaSearch{
+			SVG:    icon.SVG,
+			PNG:    icon.PNG,
+			WebP:   icon.WebP,
+			Light:  icon.Light,
+			Dark:   icon.Dark,
 			Source: source,
 			Ref:    ref,
-			Meta:   icon,
 			rank:   rank,
 		}
 		results = append(results, ranked)

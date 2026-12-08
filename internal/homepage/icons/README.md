@@ -159,10 +159,10 @@ type Meta struct {
     Dark  bool `json:"Dark"`  // Dark variant available
 
     // DisplayName is the human-readable name (selfh.st only)
-    DisplayName string `json:"-"`
+    DisplayName string `json:"DisplayName,omitempty"`
 
     // Tag is the category tag (selfh.st only)
-    Tag string `json:"-"`
+    Tag string `json:"Tag,omitempty"`
 }
 
 // Filenames returns all available filename variants for this icon
@@ -318,7 +318,9 @@ func HasIcon(icon *URL) bool
 **Key behaviors:**
 
 - Updates from walkxcode and selfh.st CDNs every 2 hours
-- Persists cache to disk for fast startup
+- Persists cache to disk for fast startup, including selfh.st `DisplayName` and `Tag` used for route names and categories
+- Refreshes on startup when the cache has selfh.st entries without `DisplayName` (written by older versions), falling back to the cached list if the refresh fails
+- `IconMetaSearch` (the `/api/v1/icons` result) lists formats, variants, `Source`, and `Ref` only; `DisplayName` and `Tag` are not part of the API response
 - Fuzzy search uses Levenshtein distance ranking
 - Suffixed names (`immich-server`) match the base icon (`immich`)
 

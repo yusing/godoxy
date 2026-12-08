@@ -2,13 +2,17 @@ package iconlist
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/yusing/godoxy/internal/common"
 	. "github.com/yusing/godoxy/internal/homepage/icons"
+	strutils "github.com/yusing/goutils/strings"
 )
 
 const testWalkxcodeIcons = `{
@@ -176,7 +180,7 @@ func TestListSelfhstIcons(t *testing.T) {
 func TestIconCacheRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "icons.json")
 	key := NewKey(SourceSelfhSt, "immich")
-	want := &Meta{SVG: true, PNG: true, Light: true}
+	want := &Meta{SVG: true, PNG: true, Light: true, DisplayName: "Immich", Tag: "Media"}
 	m := NewIconMap()
 	m.Store(key, want)
 
@@ -189,6 +193,82 @@ func TestIconCacheRoundTrip(t *testing.T) {
 	meta, ok := got.Load(key)
 	require.True(t, ok)
 	require.Equal(t, want, meta)
+}
+
+func TestInitCacheRefreshesCacheWithoutSelfhstMetadata(t *testing.T) {
+	// InitCache reads common.IconListCachePath relative to the working directory.
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.Mkdir(common.DataDir, 0o755))
+	// A cache written while DisplayName and Tag were not serialized.
+	stale := `{"@selfhst/ars-technica":{"SVG":true,"PNG":true,"WebP":true,"Light":true,"Dark":true}}`
+	require.NoError(t, os.WriteFile(common.IconListCachePath, []byte(stale), 0o600))
+	mockHTTPGetByURL(t, map[string]string{
+		walkxcodeIcons: testWalkxcodeIcons,
+		selfhstIcons:   testSelfhstIcons,
+	})
+	prev := iconsCache.Load()
+	t.Cleanup(func() { iconsCache.Store(prev) })
+
+	InitCache()
+
+	meta, ok := GetMetadata("ars-technica")
+	require.True(t, ok)
+	require.Equal(t, HomepageMeta{DisplayName: "Ars Technica", Tag: "News"}, meta)
+	require.Equal(t, 6, ListAvailableIcons().Size())
+
+	saved, _, err := loadIconCache(common.IconListCachePath)
+	require.NoError(t, err)
+	savedMeta, ok := saved.Load(NewKey(SourceSelfhSt, "ars-technica"))
+	require.True(t, ok)
+	require.Equal(t, "Ars Technica", savedMeta.DisplayName)
+	require.Equal(t, "News", savedMeta.Tag)
+}
+
+func TestInitCacheKeepsCacheWithSelfhstMetadata(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.Mkdir(common.DataDir, 0o755))
+	cached := `{"@selfhst/immich":{"SVG":true,"DisplayName":"Immich","Tag":"Media"}}`
+	require.NoError(t, os.WriteFile(common.IconListCachePath, []byte(cached), 0o600))
+	httpGetCalled := false
+	prevGet := httpGet
+	httpGet = func(context.Context, string) ([]byte, func([]byte), error) {
+		httpGetCalled = true
+		return nil, nil, errors.New("unexpected fetch")
+	}
+	t.Cleanup(func() { httpGet = prevGet })
+	prev := iconsCache.Load()
+	t.Cleanup(func() { iconsCache.Store(prev) })
+
+	InitCache()
+
+	require.False(t, httpGetCalled)
+	meta, ok := GetMetadata("immich")
+	require.True(t, ok)
+	require.Equal(t, HomepageMeta{DisplayName: "Immich", Tag: "Media"}, meta)
+}
+
+func TestIconMetaSearchJSONOmitsHomepageMetadata(t *testing.T) {
+	m := NewIconMap()
+	m.Store(NewKey(SourceSelfhSt, "immich"), &Meta{SVG: true, Light: true, DisplayName: "Immich", Tag: "Media"})
+	prev := iconsCache.Swap(m)
+	t.Cleanup(func() { iconsCache.Store(prev) })
+
+	results := SearchIcons("immich", 5)
+	require.Len(t, results, 1)
+
+	data, err := strutils.MarshalJSON(results[0])
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, strutils.UnmarshalJSON(data, &fields))
+	require.Equal(t, map[string]any{
+		"SVG":    true,
+		"PNG":    false,
+		"WebP":   false,
+		"Light":  true,
+		"Dark":   false,
+		"Source": "@selfhst",
+		"Ref":    "immich",
+	}, fields)
 }
 
 func TestLoadIconCacheAlwaysInitializesMap(t *testing.T) {
@@ -381,6 +461,22 @@ func TestResolvePrefersLongestExistingRef(t *testing.T) {
 	if !ok || u == nil || u.String() != "@selfhst/home-assistant.png" || meta.DisplayName != "Home Assistant" {
 		t.Fatalf("unexpected resolve for home-assistant: %v %+v", u, meta)
 	}
+}
+
+func mockHTTPGetByURL(tb testing.TB, bodies map[string]string) {
+	tb.Helper()
+
+	prev := httpGet
+	httpGet = func(_ context.Context, url string) ([]byte, func([]byte), error) {
+		body, ok := bodies[url]
+		if !ok {
+			return nil, nil, fmt.Errorf("unexpected url %s", url)
+		}
+		return []byte(body), func([]byte) {}, nil
+	}
+	tb.Cleanup(func() {
+		httpGet = prev
+	})
 }
 
 func mockHTTPGet(tb testing.TB, body []byte) {

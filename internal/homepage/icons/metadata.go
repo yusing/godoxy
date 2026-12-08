@@ -6,8 +6,8 @@ type Meta struct {
 	WebP        bool   `json:"WebP"`
 	Light       bool   `json:"Light"`
 	Dark        bool   `json:"Dark"`
-	DisplayName string `json:"-"`
-	Tag         string `json:"-"`
+	DisplayName string `json:"DisplayName,omitempty"`
+	Tag         string `json:"Tag,omitempty"`
 }
 
 func (icon *Meta) Filenames(ref string) []string {
