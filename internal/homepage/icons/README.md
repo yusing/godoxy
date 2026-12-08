@@ -360,7 +360,7 @@ Standard `context.Context` propagation is used throughout. Fetch operations resp
 
 - **Input Validation**: Icon URLs are strictly validated for format and source
 - **SSRF Protection**: Only absolute URLs passed directly; no arbitrary URL construction
-- **Content-Type**: Detected from response headers or inferred from SVG magic bytes
+- **Content-Type**: Icons scraped from a route are served only when they are images: a declared `image/*` type is kept; any other declared type (such as `application/x-icon` or `text/plain`) defers to the payload, which must have an `<svg>` root element or sniff as an image, and is served under that detected type. Other payloads are rejected with 404 so upstream text, JSON, or HTML is never served from GoDoxy's origin
 - **Size Limits**: Cache limited to 200 entries; no explicit size limit on icon data
 - **Timeouts**: 3-second timeout on favicon fetches, 5-second timeout on list updates
 

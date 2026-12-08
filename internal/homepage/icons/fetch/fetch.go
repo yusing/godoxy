@@ -290,6 +290,11 @@ func findIconSlow(ctx context.Context, r httpRoute, uri string, stack []string) 
 	}
 }
 
+// validateIconResponse returns the content type to serve a scraped icon with,
+// or false when the payload is not an image. Upstreams often mislabel icons
+// (application/x-icon, text/plain, ...), so a non-image declared type defers
+// to the payload, which is then served under the detected image type rather
+// than the declared one.
 func validateIconResponse(rawContentType string, data []byte) (string, bool) {
 	if len(data) == 0 {
 		return "", false
@@ -299,16 +304,11 @@ func validateIconResponse(rawContentType string, data []byte) (string, bool) {
 		return rawContentType, true
 	}
 	if isSVGPayload(data) {
-		switch ct {
-		case "", "application/xml", "text/xml", "application/octet-stream":
-			return "image/svg+xml", true
-		}
+		return "image/svg+xml", true
 	}
-	if ct == "" || ct == "application/octet-stream" {
-		detected := http.DetectContentType(data)
-		if strings.HasPrefix(detected, "image/") {
-			return detected, true
-		}
+	detected := http.DetectContentType(data)
+	if strings.HasPrefix(detected, "image/") {
+		return detected, true
 	}
 	return "", false
 }

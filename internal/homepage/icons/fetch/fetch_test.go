@@ -301,6 +301,34 @@ func TestFindIconRejectsNonImageResponses(t *testing.T) {
 	})
 }
 
+// Upstreams often label icons with a non-image type; the bytes decide, and the
+// icon is served under the detected image type, never the declared one.
+func TestFindIconAcceptsMislabelledIcons(t *testing.T) {
+	for _, tc := range []struct {
+		name, declared, want string
+		body                 []byte
+	}{
+		{"ico as application/x-icon", "application/x-icon", "image/x-icon", []byte{0, 0, 1, 0, 1, 0, 16, 16}},
+		{"png as text/plain", "text/plain; charset=utf-8", "image/png", []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13}},
+		{"svg as text/plain", "text/plain; charset=utf-8", "image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newStubIconRoute(t)
+			r.mon.status = health.StatusHealthy
+			r.handler = func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", tc.declared)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(tc.body)
+			}
+
+			result, err := FindIcon(t.Context(), r, "/", icons.VariantNone)
+			require.NoError(t, err)
+			require.Equal(t, tc.body, result.Icon)
+			require.Equal(t, tc.want, result.ContentType())
+		})
+	}
+}
+
 type stubIconRoute struct {
 	key     string
 	target  *nettypes.URL
