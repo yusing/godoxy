@@ -18,7 +18,7 @@ The **GoDoxy release docs** workflow validates the tagged docs, rebuilds the pro
 
 A maintainer with Vercel access sets up a Deploy Hook for **godoxy-wiki**, targeting its production branch (`main`), and saves the URL as the GitHub Actions secret `VERCEL_WIKI_DEPLOY_HOOK_URL` in the GoDoxy repository. Never put the URL in Git. Keep the wiki production build on `bun run build` so it refreshes the version manifest from the published tags.
 
-If the hook isn't configured or fails, redeploy the current production wiki from Vercel and rerun **GoDoxy release docs** with the stable tag and **verify only**. For tags that predate this workflow, verify directly from a checkout containing the checker (fetch tags first):
+If the hook isn't configured or fails, redeploy the current production wiki from Vercel and rerun **GoDoxy release docs** with the stable tag and **verify only**. Verify-only mode also supports older tags with a root wiki pin: it runs the checker from the workflow revision, not the old release. To verify directly from a checkout containing the checker (fetch tags first):
 
 ```sh
 git fetch --tags

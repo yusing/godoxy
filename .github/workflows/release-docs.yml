@@ -31,12 +31,17 @@ jobs:
         id: release
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
             echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           elif [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$VERIFY_ONLY" == true ]]; then
+              # Historical tags may not contain the checker. Run the workflow's
+              # checker and resolve the release's wiki pin from its tag below.
+              echo "ref=$GITHUB_WORKFLOW_SHA" >> "$GITHUB_OUTPUT"
+            elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
               echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
             else
               echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
@@ -51,14 +56,28 @@ jobs:
           ref: ${{ steps.release.outputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the selected release without deploying
+        if: steps.release.outputs.tag != '' && inputs.verify_only
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          if ! pin=$(git rev-parse --verify "refs/tags/$TAG:wiki"); then
+            echo "::error::That stable tag does not exist or has no root wiki pin."
+            exit 1
+          fi
+          python3 scripts/check-release-docs.py "$TAG" "$pin" --attempts 20 --delay 15
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: steps.release.outputs.ref != ''
+        if: steps.release.outputs.ref != '' && !inputs.verify_only
         with:
           bun-version: 1.4.4
       - name: Check candidate wiki snapshot
         id: pin
-        if: steps.release.outputs.ref != ''
+        if: steps.release.outputs.ref != '' && !inputs.verify_only
         run: |
+          if [[ ! -f scripts/check-release-wiki-pin || ! -f scripts/check-release-docs.py ]]; then
+            echo "::error::This tag predates the release docs workflow. Redeploy manually and rerun with verify-only enabled."
+            exit 1
+          fi
           git submodule update --init wiki goutils
           bun install --cwd scripts/update-wiki --frozen-lockfile
           bash scripts/check-release-wiki-pin
@@ -83,7 +102,7 @@ jobs:
           fi
           curl --silent --fail --max-time 20 --request POST --output /dev/null "$VERCEL_WIKI_DEPLOY_HOOK_URL"
       - name: Verify the deployed release and previous release line
-        if: steps.release.outputs.tag != ''
+        if: steps.release.outputs.tag != '' && !inputs.verify_only
         env:
           TAG: ${{ steps.release.outputs.tag }}
           WIKI_PIN: ${{ steps.pin.outputs.sha }}
