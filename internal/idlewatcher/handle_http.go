@@ -118,6 +118,7 @@ func (w *Watcher) wakeFromHTTP(rw http.ResponseWriter, r *http.Request) (shouldN
 			return true
 		}
 		setNoStoreHeaders(rw.Header())
+		iconfetch.SetSecurityHeaders(rw.Header())
 		result, err := w.getFavIcon(r.Context())
 		if err != nil {
 			http.Error(rw, http.StatusText(result.StatusCode), result.StatusCode)

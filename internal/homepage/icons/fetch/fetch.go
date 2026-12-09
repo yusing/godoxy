@@ -45,6 +45,18 @@ func FetchResultOK(icon []byte, contentType string) (Result, error) {
 	return Result{Icon: icon, contentType: contentType}, nil
 }
 
+const (
+	FaviconCSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+)
+
+// SetSecurityHeaders hardens HTTP responses that serve raw fetched icon bytes
+// (especially image/svg+xml) against active script execution and MIME sniffing
+// if navigated to directly as a top-level document.
+func SetSecurityHeaders(h http.Header) {
+	h.Set("Content-Security-Policy", FaviconCSP)
+	h.Set("X-Content-Type-Options", "nosniff")
+}
+
 func GinError(c *gin.Context, statusCode int, err error) {
 	if statusCode == 0 {
 		statusCode = http.StatusInternalServerError

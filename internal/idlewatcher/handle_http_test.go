@@ -280,6 +280,34 @@ func TestServeHTTPFavIconNappingDoesNotEchoUpstreamError(t *testing.T) {
 	require.Equal(t, "Internal Server Error\n", rec.Body.String())
 	require.NotContains(t, rec.Body.String(), "internal-secret-error-body")
 	require.NotContains(t, rec.Body.String(), "upstream error")
+	require.Equal(t, iconfetch.FaviconCSP, rec.Header().Get("Content-Security-Policy"))
+	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+}
+
+func TestServeHTTPFavIconNappingSetsSecurityHeaders(t *testing.T) {
+	svgPayload := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
+	iconServer := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		rw.Header().Set("Content-Type", "image/svg+xml")
+		rw.WriteHeader(http.StatusOK)
+		_, _ = rw.Write(svgPayload)
+	}))
+	t.Cleanup(iconServer.Close)
+
+	w, _ := newBlockingWakeWatcher(t)
+	iconFullURL := iconServer.URL + "/icon.svg"
+	iconURL := &icons.URL{Source: icons.SourceAbsolute, FullURL: &iconFullURL}
+	route := newIdlewatcherTestRoute("favicon-napping-svg", nil, nil)
+	route.healthMon = w
+	w.route = &iconHTTPRoute{idlewatcherTestRoute: route, handler: w, icon: iconURL}
+
+	rec := httptest.NewRecorder()
+	w.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://example.com"+idlewatchertypes.FavIconPath, nil))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "image/svg+xml", rec.Header().Get("Content-Type"))
+	require.Equal(t, svgPayload, rec.Body.Bytes())
+	require.Equal(t, iconfetch.FaviconCSP, rec.Header().Get("Content-Security-Policy"))
+	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 }
 
 func TestFindIconDoesNotWakeOrRecurseThroughFavIcon(t *testing.T) {

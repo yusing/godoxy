@@ -35,6 +35,8 @@ type GetFavIconRequest struct {
 // @Failure		500		{object}	apitypes.ErrorResponse "Internal Server Error: internal error"
 // @Router			/favicon [get]
 func FavIcon(c *gin.Context) {
+	iconfetch.SetSecurityHeaders(c.Writer.Header())
+
 	var request GetFavIconRequest
 	if err := c.ShouldBindQuery(&request); err != nil {
 		c.JSON(http.StatusBadRequest, apitypes.Error("invalid request", err))
