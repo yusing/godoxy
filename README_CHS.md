@@ -106,7 +106,7 @@
 
 ![空闲休眠](screenshots/idlesleeper.webp)
 
-### 指标与日志
+### WebUI
 
 <div align="center">
   <table>
@@ -117,6 +117,14 @@
     <tr>
       <td align="center"><b>路由</b></td>
       <td align="center"><b>服务器</b></td>
+    </tr>
+    <tr>
+      <td align="center"><img src="screenshots/config.jpg" alt="Config" width="350"/></td>
+      <td align="center"><img src="screenshots/playground.jpg" alt="Playground" width="350"/></td>
+    </tr>
+    <tr>
+      <td align="center"><b>配置</b></td>
+      <td align="center"><b>规则演练场</b></td>
     </tr>
   </table>
 </div>

@@ -106,7 +106,7 @@ Configure Wildcard DNS Record(s) to point to machine running `GoDoxy`, e.g.
 
 ![idlesleeper](screenshots/idlesleeper.webp)
 
-### Metrics and Logs
+### WebUI
 
 <div align="center">
   <table>
@@ -117,6 +117,14 @@ Configure Wildcard DNS Record(s) to point to machine running `GoDoxy`, e.g.
     <tr>
       <td align="center"><b>Routes</b></td>
       <td align="center"><b>Servers</b></td>
+    </tr>
+    <tr>
+      <td align="center"><img src="screenshots/config.jpg" alt="Config" width="350"/></td>
+      <td align="center"><img src="screenshots/playground.jpg" alt="Playground" width="350"/></td>
+    </tr>
+    <tr>
+      <td align="center"><b>Config</b></td>
+      <td align="center"><b>Playground</b></td>
     </tr>
   </table>
 </div>
