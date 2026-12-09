@@ -1,0 +1,90 @@
+name: GoDoxy release docs
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag to verify
+        required: true
+      verify_only:
+        description: Verify the live site without triggering a deploy
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Vercel rebuilds all version lines from the current tags. Serialize rebuilds.
+concurrency:
+  group: godoxy-release-docs-${{ github.ref_type == 'branch' && github.event_name == 'push' && 'preflight' || 'deploy' }}
+  cancel-in-progress: false
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Select the candidate
+        id: release
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          elif [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
+            else
+              echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "::error::Select an existing stable tag such as v0.35.0."
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.release.outputs.ref != ''
+        with:
+          ref: ${{ steps.release.outputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: steps.release.outputs.ref != ''
+        with:
+          bun-version: 1.4.4
+      - name: Check candidate wiki snapshot
+        id: pin
+        if: steps.release.outputs.ref != ''
+        run: |
+          git submodule update --init wiki goutils
+          bun install --cwd scripts/update-wiki --frozen-lockfile
+          bash scripts/check-release-wiki-pin
+          echo "sha=$(git rev-parse HEAD:wiki)" >> "$GITHUB_OUTPUT"
+      - name: Rebuild wiki if the release is not live
+        if: steps.release.outputs.tag != '' && !inputs.verify_only
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          WIKI_PIN: ${{ steps.pin.outputs.sha }}
+          VERCEL_WIKI_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_WIKI_DEPLOY_HOOK_URL }}
+        run: |
+          if python3 scripts/check-release-docs.py "$TAG" "$WIKI_PIN"; then
+            exit 0
+          fi
+          if [[ -z "$VERCEL_WIKI_DEPLOY_HOOK_URL" ]]; then
+            echo "::error::No Vercel wiki deploy hook configured. Rebuild the wiki and rerun in verify-only mode; see .github/release-docs.md."
+            exit 1
+          fi
+          if [[ "$VERCEL_WIKI_DEPLOY_HOOK_URL" != https://api.vercel.com/v1/integrations/deploy/* ]]; then
+            echo "::error::Expected a Vercel deploy hook URL."
+            exit 1
+          fi
+          curl --silent --fail --max-time 20 --request POST --output /dev/null "$VERCEL_WIKI_DEPLOY_HOOK_URL"
+      - name: Verify the deployed release and previous release line
+        if: steps.release.outputs.tag != ''
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          WIKI_PIN: ${{ steps.pin.outputs.sha }}
+        run: python3 scripts/check-release-docs.py "$TAG" "$WIKI_PIN" --attempts 20 --delay 15
