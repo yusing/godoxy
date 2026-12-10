@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/yusing/godoxy/internal/route/rules"
 )
@@ -63,6 +64,13 @@ var staticAssetsGlobs = []rules.Matcher{
 func isStaticAssetPath(r *http.Request) bool {
 	if _, ok := staticAssetsPaths[r.URL.Path]; ok {
 		return true
+	}
+
+	// Static asset globs only describe single-segment root files. Glob `*`
+	// matches `/`, so reject nested, dot-segment and path-parameter forms that
+	// an upstream may resolve to a different, protected resource.
+	if strings.Count(r.URL.Path, "/") != 1 || strings.ContainsAny(r.URL.Path, ";\\") {
+		return false
 	}
 
 	for _, matcher := range staticAssetsGlobs {
