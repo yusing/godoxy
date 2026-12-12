@@ -11,6 +11,7 @@ import (
 	lbconfig "github.com/yusing/godoxy/internal/loadbalancer"
 	nettypes "github.com/yusing/godoxy/internal/net/types"
 	"github.com/yusing/godoxy/internal/types"
+	"github.com/yusing/goutils/task"
 )
 
 type backendHealth struct {
@@ -94,4 +95,22 @@ func TestIPHashUsesHealthyPeer(t *testing.T) {
 			require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 		})
 	}
+}
+
+func TestIPHashBackendRemoval(t *testing.T) {
+	lb := New(&lbconfig.Config{Mode: "ip_hash", Link: "shared"})
+	require.NoError(t, lb.Start(task.GetTestTask(t)))
+	monitor := &backendHealth{status: health.StatusHealthy}
+	var backends types.LoadBalancerServers
+	for _, host := range []string{"first", "second", "third"} {
+		srv := &server{url: &nettypes.URL{Host: host}, HealthMonitor: monitor}
+		lb.AddServer(srv)
+		backends = append(backends, srv)
+	}
+	lb.RemoveServer(backends[2])
+	lb.RemoveServer(backends[1])
+	req := httptest.NewRequest("GET", "/", nil)
+	require.Same(t, backends[0], lb.ChooseServer(lb.availServers(), req))
+	lb.RemoveServer(backends[0])
+	require.Error(t, lb.Task().Context().Err())
 }

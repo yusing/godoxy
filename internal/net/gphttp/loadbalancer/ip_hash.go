@@ -50,7 +50,7 @@ func (impl *ipHash) OnRemoveServer(srv types.LoadBalancerServer) {
 
 	for i, s := range impl.pool {
 		if s == srv {
-			impl.pool = slices.Delete(impl.pool, i, 1)
+			impl.pool = slices.Delete(impl.pool, i, i+1)
 			return
 		}
 	}
