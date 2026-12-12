@@ -45,7 +45,7 @@ type httpServer struct {
 
 	routeEntrypointOverlays atomic.Pointer[xsync.Map[string, *routeEntrypointOverlay]]
 	wildcardRoutes          atomic.Pointer[wildcardRouteIndex]
-	wildcardRoutesMu        sync.Mutex
+	routesMu                sync.Mutex
 }
 
 type routeEntrypointOverlay struct {
@@ -173,12 +173,19 @@ func (srv *httpServer) Close() {
 }
 
 func (srv *httpServer) AddRoute(route routing.HTTPRoute) {
+	srv.routesMu.Lock()
+	defer srv.routesMu.Unlock()
 	srv.routes.Add(route)
 	srv.rebuildWildcardRoutes()
 	srv.routeEntrypointOverlayMap().Delete(route.Key())
 }
 
 func (srv *httpServer) DelRoute(route routing.HTTPRoute) {
+	srv.routesMu.Lock()
+	defer srv.routesMu.Unlock()
+	if current, ok := srv.routes.Get(route.Key()); !ok || current != route {
+		return
+	}
 	srv.routes.Del(route)
 	srv.rebuildWildcardRoutes()
 	srv.routeEntrypointOverlayMap().Delete(route.Key())
@@ -316,10 +323,8 @@ func (srv *httpServer) wildcardRouteIndex() *wildcardRouteIndex {
 	return srv.wildcardRoutes.Load()
 }
 
+// Caller holds routesMu across the pool change and index rebuild.
 func (srv *httpServer) rebuildWildcardRoutes() {
-	srv.wildcardRoutesMu.Lock()
-	defer srv.wildcardRoutesMu.Unlock()
-
 	idx := newWildcardRouteIndex()
 	for _, route := range srv.routes.Iter {
 		idx.Add(route)

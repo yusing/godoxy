@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/puzpuzpuz/xsync/v4"
@@ -40,6 +41,8 @@ type Entrypoint struct {
 	matchDomains     []string
 	shortLinkMatcher *ShortLinkMatcher
 
+	// Serialize ownership checks with updates to the shared indexes.
+	routeMu        sync.Mutex
 	streamRoutes   *pool.Pool[routing.StreamRoute]
 	excludedRoutes *pool.Pool[routing.Route]
 

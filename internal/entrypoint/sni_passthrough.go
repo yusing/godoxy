@@ -235,7 +235,7 @@ func (l *sniListener) delRoute(route routing.StreamRoute) {
 	key := normalizeSNIName(route.Key())
 	for {
 		old := l.routes.Load()
-		if old == nil || old.byKey[key] == nil {
+		if old == nil || old.byKey[key] == nil || old.byKey[key].route != route {
 			return
 		}
 		next := &sniRouteTable{byKey: make(map[string]*sniRouteEntry, len(old.byKey)-1)}

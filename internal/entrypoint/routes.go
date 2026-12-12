@@ -58,37 +58,46 @@ func (ep *Entrypoint) StartAddRoute(r routing.Route) error {
 		if err := ep.AddHTTPRoute(r); err != nil {
 			return err
 		}
+		ep.routeMu.Lock()
 		ep.shortLinkMatcher.AddRoute(r.Key())
+		ep.routeMu.Unlock()
 		r.Task().OnCancel("remove_route", func() {
 			ep.delHTTPRoute(r)
-			ep.shortLinkMatcher.DelRoute(r.Key())
+			ep.routeMu.Lock()
+			defer ep.routeMu.Unlock()
+			if _, active := ep.HTTPRoutes().Get(r.Key()); !active {
+				ep.shortLinkMatcher.DelRoute(r.Key())
+			}
 		})
 	case routing.StreamRoute:
-		if asSNIRoute(r) {
+		sni := asSNIRoute(r)
+		if !sni {
+			if err := r.ListenAndServe(r.Task().Context(), nil, nil); err != nil {
+				return err
+			}
+		}
+
+		ep.routeMu.Lock()
+		defer ep.routeMu.Unlock()
+		if sni {
 			if !common.SNIRoutingForTCPRoutes {
 				return fmt.Errorf("route %q listens on the shared HTTPS listener, but TCP SNI routing is disabled", r.Name())
 			}
 			if err := ep.sni.AddRoute(r); err != nil {
 				return err
 			}
-			ep.streamRoutes.Add(r)
-			r.Task().OnCancel("remove_sni_route", func() {
-				ep.sni.DelRoute(r)
-				_ = r.Stream().Close()
-				ep.streamRoutes.Del(r)
-			})
-			return nil
-		}
-
-		err := r.ListenAndServe(r.Task().Context(), nil, nil)
-		if err != nil {
-			return err
 		}
 		ep.streamRoutes.Add(r)
-
 		r.Task().OnCancel("remove_route", func() {
-			r.Stream().Close()
-			ep.streamRoutes.Del(r)
+			ep.routeMu.Lock()
+			if sni {
+				ep.sni.DelRoute(r)
+			}
+			if active, ok := ep.streamRoutes.Get(r.Key()); ok && active == r {
+				ep.streamRoutes.Del(r)
+			}
+			ep.routeMu.Unlock()
+			_ = r.Stream().Close()
 		})
 	default:
 		return fmt.Errorf("unknown route type: %T", r)

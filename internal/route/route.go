@@ -230,15 +230,12 @@ func (r *Route) start(parent task.Parent) error {
 	}
 	defer close(r.started)
 
-	// skip checking for excluded routes
-	excluded := r.ShouldExclude()
-	if !excluded && !r.ForceConflictWin {
-		if err := checkExists(parent.Context(), r); err != nil {
-			return err
+	// The entrypoint resolves conflicts when it registers the concrete
+	// implementation. A preflight lookup cannot establish ownership.
+	if !r.ShouldExclude() {
+		if !r.ForceConflictWin && !r.UseLoadBalance() && routing.EntrypointFromCtx(parent.Context()) == nil {
+			return errors.New("entrypoint not found in context")
 		}
-	}
-
-	if !excluded {
 		if err := r.impl.Start(parent); err != nil {
 			return err
 		}
@@ -637,31 +634,4 @@ func (r *Route) UseHealthCheck() bool {
 
 func (r *Route) UseAccessLog() bool {
 	return r.AccessLog != nil
-}
-
-// checkExists checks if the route already exists in the entrypoint.
-//
-// Context must be passed from the parent task that carries the entrypoint value.
-func checkExists(ctx context.Context, r routing.Route) error {
-	if r.UseLoadBalance() { // skip checking for load balanced routes
-		return nil
-	}
-	ep := routing.EntrypointFromCtx(ctx)
-	if ep == nil {
-		return errors.New("entrypoint not found in context")
-	}
-	var (
-		existing routing.Route
-		ok       bool
-	)
-	switch r := r.(type) {
-	case routing.HTTPRoute:
-		existing, ok = routing.EntrypointFromCtx(ctx).HTTPRoutes().Get(r.Key())
-	case routing.StreamRoute:
-		existing, ok = routing.EntrypointFromCtx(ctx).StreamRoutes().Get(r.Key())
-	}
-	if ok {
-		return fmt.Errorf("route already exists: from provider %s and %s", existing.ProviderName(), r.ProviderName())
-	}
-	return nil
 }
