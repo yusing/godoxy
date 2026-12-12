@@ -16,7 +16,7 @@ type ipHash struct {
 
 	realIP *middleware.Middleware
 	pool   types.LoadBalancerServers
-	mu     sync.Mutex
+	mu     sync.RWMutex
 }
 
 var (
@@ -56,7 +56,7 @@ func (impl *ipHash) OnRemoveServer(srv types.LoadBalancerServer) {
 	}
 }
 
-func (impl *ipHash) ServeHTTP(_ types.LoadBalancerServers, rw http.ResponseWriter, r *http.Request) {
+func (impl *ipHash) ServeHTTP(available types.LoadBalancerServers, rw http.ResponseWriter, r *http.Request) {
 	if impl.realIP != nil {
 		// resolve real client IP
 		if proceed := impl.realIP.TryModifyRequest(rw, r); !proceed {
@@ -64,8 +64,8 @@ func (impl *ipHash) ServeHTTP(_ types.LoadBalancerServers, rw http.ResponseWrite
 		}
 	}
 
-	srv := impl.ChooseServer(impl.pool, r)
-	if srv == nil || srv.Status().Bad() {
+	srv := impl.ChooseServer(available, r)
+	if srv == nil {
 		http.Error(rw, "Service unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -73,11 +73,11 @@ func (impl *ipHash) ServeHTTP(_ types.LoadBalancerServers, rw http.ResponseWrite
 	srv.ServeHTTP(rw, r)
 }
 
-func (impl *ipHash) ChooseServer(_ types.LoadBalancerServers, r *http.Request) types.LoadBalancerServer {
-	impl.mu.Lock()
-	defer impl.mu.Unlock()
+func (impl *ipHash) ChooseServer(available types.LoadBalancerServers, r *http.Request) types.LoadBalancerServer {
+	impl.mu.RLock()
+	defer impl.mu.RUnlock()
 
-	if len(impl.pool) == 0 {
+	if len(impl.pool) == 0 || len(available) == 0 {
 		return nil
 	}
 
@@ -85,5 +85,21 @@ func (impl *ipHash) ChooseServer(_ types.LoadBalancerServers, r *http.Request) t
 	if err != nil {
 		ip = r.RemoteAddr
 	}
-	return impl.pool[xxhash3.HashString(ip)%uint64(len(impl.pool))]
+	// The available slice comes from a map. Walk the stable registration
+	// order from the client's usual slot to preserve affinity on failover.
+	start := int(xxhash3.HashString(ip) % uint64(len(impl.pool)))
+	if preferred := impl.pool[start]; slices.Contains(available, preferred) {
+		return preferred
+	}
+	eligible := make(map[types.LoadBalancerServer]struct{}, len(available))
+	for _, srv := range available {
+		eligible[srv] = struct{}{}
+	}
+	for offset := 1; offset < len(impl.pool); offset++ {
+		srv := impl.pool[(start+offset)%len(impl.pool)]
+		if _, ok := eligible[srv]; ok {
+			return srv
+		}
+	}
+	return nil
 }

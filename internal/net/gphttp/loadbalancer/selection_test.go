@@ -1,6 +1,7 @@
 package loadbalancer
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -56,4 +57,41 @@ func TestLoadBalancerConfiguredMode(t *testing.T) {
 		lb.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 		require.Equal(t, http.StatusNoContent, rec.Code)
 	})
+}
+
+func TestIPHashUsesHealthyPeer(t *testing.T) {
+	for _, sticky := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sticky=%t", sticky), func(t *testing.T) {
+			lb := New(&lbconfig.Config{Mode: lbconfig.ModeIPHash, Sticky: sticky})
+			first := &backendHealth{status: health.StatusUnhealthy}
+			second := &backendHealth{status: health.StatusHealthy}
+			for name, monitor := range map[string]*backendHealth{"down": first, "up": second} {
+				h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = w.Write([]byte(name))
+				})
+				lb.AddServer(NewServer(name, "", &nettypes.URL{Host: name}, 0, h, monitor))
+			}
+
+			for i := 1; i <= 16; i++ {
+				req := httptest.NewRequest("GET", "/", nil)
+				req.RemoteAddr = fmt.Sprintf("127.0.0.%d:1234", i)
+				rec := httptest.NewRecorder()
+				lb.ServeHTTP(rec, req)
+				require.Equal(t, http.StatusOK, rec.Code)
+				require.Equal(t, "up", rec.Body.String())
+				if sticky {
+					cookies := rec.Result().Cookies()
+					require.Len(t, cookies, 1)
+					req.AddCookie(cookies[0])
+					selected := getStickyServer(req, lb.availServers())
+					require.NotNil(t, selected)
+					require.Equal(t, "up", selected.Name())
+				}
+			}
+			second.status = health.StatusUnhealthy
+			rec := httptest.NewRecorder()
+			lb.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		})
+	}
 }

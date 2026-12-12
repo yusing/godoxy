@@ -71,7 +71,10 @@ flowchart LR
 
 ### IP Hash
 
-Consistently routes requests from the same client IP to the same server using hash-based distribution.
+Requests from one IP go to the same server while it remains healthy.
+If that server goes down, the balancer selects the next available
+server in registration order. With sticky sessions enabled, a new cookie
+records that choice.
 
 ```mermaid
 graph LR
