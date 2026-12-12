@@ -3,7 +3,10 @@ package loadbalancer
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"github.com/yusing/godoxy/internal/loadbalancer"
+	nettypes "github.com/yusing/godoxy/internal/net/types"
+	"github.com/yusing/goutils/task"
 	expect "github.com/yusing/goutils/testing"
 )
 
@@ -41,4 +44,21 @@ func TestRebalance(t *testing.T) {
 		// t.Logf("%s", U.Must(json.MarshalIndent(lb.pool, "", "  ")))
 		expect.Equal(t, lb.sumWeight, maxWeight)
 	})
+}
+
+func TestRebalanceAfterRemovingLastWeightedServer(t *testing.T) {
+	lb := New(&loadbalancer.Config{Link: "test"})
+	require.NoError(t, lb.Start(task.GetTestTask(t)))
+	first := &server{url: &nettypes.URL{Host: "first"}, weight: 100}
+	lb.AddServer(first)
+	for _, host := range []string{"second", "third", "fourth"} {
+		lb.AddServer(&server{url: &nettypes.URL{Host: host}})
+	}
+	lb.RemoveServer(first)
+	var total int
+	for _, srv := range lb.pool.Iter {
+		total += srv.Weight()
+	}
+	require.Equal(t, maxWeight, total)
+	require.Equal(t, total, lb.sumWeight)
 }

@@ -145,34 +145,34 @@ func (lb *LoadBalancer) RemoveServer(srv types.LoadBalancerServer) {
 	lb.poolMu.Lock()
 	defer lb.poolMu.Unlock()
 
-	if _, ok := lb.pool.Get(srv.Key()); !ok {
+	if current, ok := lb.pool.Get(srv.Key()); !ok || current != srv {
 		return
 	}
 
 	lb.pool.Del(srv)
 
 	lb.sumWeight -= srv.Weight()
-	lb.rebalance()
+	remaining := lb.rebalance()
 	lb.impl.OnRemoveServer(srv)
 
 	lb.l.Debug().
 		Str("action", "remove").
 		Str("server", srv.Name()).
-		Msgf("%d servers left", lb.pool.Size())
+		Msgf("%d servers left", remaining)
 
-	if lb.pool.Size() == 0 {
+	if remaining == 0 {
 		lb.task.Finish("no server left")
 		return
 	}
 }
 
-func (lb *LoadBalancer) rebalance() {
-	if lb.sumWeight == maxWeight {
-		return
+func (lb *LoadBalancer) rebalance() (poolSize int) {
+	// Pool.Size includes recently removed entries. Only live servers
+	// take a share of the weight or keep the balancer running.
+	for range lb.pool.Iter {
+		poolSize++
 	}
-
-	poolSize := lb.pool.Size()
-	if poolSize == 0 {
+	if poolSize == 0 || lb.sumWeight == maxWeight {
 		return
 	}
 	if lb.sumWeight == 0 { // distribute evenly
@@ -180,12 +180,12 @@ func (lb *LoadBalancer) rebalance() {
 		remainder := maxWeight % poolSize
 		for _, srv := range lb.pool.Iter {
 			w := weightEach
-			lb.sumWeight += weightEach
 			if remainder > 0 {
 				w++
 				remainder--
 			}
 			srv.SetWeight(w)
+			lb.sumWeight += w
 		}
 		return
 	}
@@ -217,6 +217,7 @@ func (lb *LoadBalancer) rebalance() {
 			delta++
 		}
 	}
+	return poolSize
 }
 
 func (lb *LoadBalancer) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
@@ -277,12 +278,12 @@ func (lb *LoadBalancer) MarshalJSON() ([]byte, error) {
 		extra[srv.Key()] = srv
 	}
 
-	status, numHealthy := lb.status()
+	status, numHealthy, total := lb.status()
 
 	return (&health.HealthJSONRepr{
 		Name:    lb.Name(),
 		Status:  status,
-		Detail:  fmt.Sprintf("%d/%d servers are healthy", numHealthy, lb.pool.Size()),
+		Detail:  fmt.Sprintf("%d/%d servers are healthy", numHealthy, total),
 		Started: lb.startTime,
 		Uptime:  lb.Uptime(),
 		Latency: lb.Latency(),
@@ -300,32 +301,30 @@ func (lb *LoadBalancer) Name() string {
 
 // Status implements health.HealthMonitor.
 func (lb *LoadBalancer) Status() health.HealthStatus {
-	status, _ := lb.status()
+	status, _, _ := lb.status()
 	return status
 }
 
 // Detail implements health.HealthMonitor.
 func (lb *LoadBalancer) Detail() string {
-	_, numHealthy := lb.status()
-	return fmt.Sprintf("%d/%d servers are healthy", numHealthy, lb.pool.Size())
+	_, numHealthy, total := lb.status()
+	return fmt.Sprintf("%d/%d servers are healthy", numHealthy, total)
 }
 
-func (lb *LoadBalancer) status() (status health.HealthStatus, numHealthy int) {
-	if lb.pool.Size() == 0 {
-		return health.StatusUnknown, 0
-	}
-
-	// should be healthy if at least one server is healthy
-	numHealthy = 0
+func (lb *LoadBalancer) status() (status health.HealthStatus, numHealthy, total int) {
 	for _, srv := range lb.pool.Iter {
+		total++
 		if srv.Status().Good() {
 			numHealthy++
 		}
 	}
-	if numHealthy == 0 {
-		return health.StatusUnhealthy, numHealthy
+	if total == 0 {
+		return health.StatusUnknown, 0, 0
 	}
-	return health.StatusHealthy, numHealthy
+	if numHealthy == 0 {
+		return health.StatusUnhealthy, 0, total
+	}
+	return health.StatusHealthy, numHealthy, total
 }
 
 // Uptime implements health.HealthMonitor.

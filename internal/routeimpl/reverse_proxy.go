@@ -273,7 +273,11 @@ func (r *ReverseProxyRoute) addToLoadBalancer(parent task.Parent, ep routing.Ent
 	}
 	r.loadBalancer = lb
 
-	server := loadbalancer.NewServer(r.Task().Name(), r.ProxyURL, r.LoadBalance.Weight, r.handler, r.HealthMon)
+	var agentAddr string
+	if a := r.GetAgent(); a != nil {
+		agentAddr = a.Addr
+	}
+	server := loadbalancer.NewServer(r.Task().Name(), agentAddr, r.ProxyURL, cfg.Weight, r.handler, r.HealthMon)
 	lb.AddServer(server)
 	r.Task().OnCancel("lb_remove_server", func() {
 		lb.RemoveServer(server)

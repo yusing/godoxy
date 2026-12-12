@@ -121,16 +121,25 @@ func (lb *LoadBalancer) ServeHTTP(rw http.ResponseWriter, r *http.Request)
 
 ```go
 type server struct {
-    name   string
-    url    *nettypes.URL
-    weight int
+    name      string
+    agentAddr string
+    url       *nettypes.URL
+    weight    int
     http.Handler
     health.HealthMonitor
 }
 
 // Create a new backend server
-func NewServer(name string, url *nettypes.URL, weight int, handler http.Handler, healthMon health.HealthMonitor) types.LoadBalancerServer
+func NewServer(
+    name, agentAddr string, url *nettypes.URL, weight int,
+    handler http.Handler, healthMon health.HealthMonitor,
+) types.LoadBalancerServer
 ```
+
+Pass an empty agent address for a direct backend. The pool and sticky
+cookies identify direct backends by host and port. For proxied backends,
+the key also includes the agent address, so two agents can serve the same
+private address independently.
 
 **Server Interface:**
 
@@ -209,8 +218,12 @@ lb := loadbalancer.New(config)
 lb.Start(parentTask)
 
 // Add backend servers
-lb.AddServer(loadbalancer.NewServer("backend-1", url1, 10, handler1, health1))
-lb.AddServer(loadbalancer.NewServer("backend-2", url2, 10, handler2, health2))
+lb.AddServer(loadbalancer.NewServer(
+    "backend-1", "", url1, 10, handler1, health1,
+))
+lb.AddServer(loadbalancer.NewServer(
+    "backend-2", "", url2, 10, handler2, health2,
+))
 
 // Use as HTTP handler
 http.Handle("/", lb)
@@ -254,9 +267,9 @@ lb := loadbalancer.New(config)
 
 ```go
 // Servers are balanced based on weight (max total: 100)
-lb.AddServer(NewServer("server1", url1, 30, handler, health))
-lb.AddServer(NewServer("server2", url2, 50, handler, health))
-lb.AddServer(NewServer("server3", url3, 20, handler, health))
+lb.AddServer(NewServer("server1", "", url1, 30, handler, health))
+lb.AddServer(NewServer("server2", "", url2, 50, handler, health))
+lb.AddServer(NewServer("server3", "", url3, 20, handler, health))
 
 // Weights are auto-rebalanced if total != 100
 ```

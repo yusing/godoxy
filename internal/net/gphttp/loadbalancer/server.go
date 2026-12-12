@@ -11,17 +11,19 @@ import (
 )
 
 type server struct {
-	name   string
-	url    *nettypes.URL
-	weight int
+	name      string
+	agentAddr string
+	url       *nettypes.URL
+	weight    int
 
 	http.Handler `json:"-"`
 	health.HealthMonitor
 }
 
-func NewServer(name string, url *nettypes.URL, weight int, handler http.Handler, healthMon health.HealthMonitor) types.LoadBalancerServer {
+func NewServer(name, agentAddr string, url *nettypes.URL, weight int, handler http.Handler, healthMon health.HealthMonitor) types.LoadBalancerServer {
 	srv := &server{
 		name:          name,
+		agentAddr:     agentAddr,
 		url:           url,
 		weight:        weight,
 		Handler:       handler,
@@ -39,6 +41,9 @@ func (srv *server) URL() *nettypes.URL {
 }
 
 func (srv *server) Key() string {
+	if srv.agentAddr != "" {
+		return srv.agentAddr + "/" + srv.url.Host
+	}
 	return srv.url.Host
 }
 
