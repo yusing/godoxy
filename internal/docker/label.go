@@ -261,7 +261,7 @@ func ExpandWildcard(labels map[string]string, aliases ...string) {
 		}
 		if alias == WildcardAlias {
 			delete(labels, lbl)
-			if suffix == "" || strings.Count(value, "\n") > 1 {
+			if suffix == "" {
 				expandYamlWildcard(value, wildcardLabels)
 			} else {
 				wildcardLabels[suffix] = value

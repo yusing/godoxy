@@ -690,3 +690,23 @@ func TestImplicitExcludeDatabase(t *testing.T) {
 		expect.True(t, r.ShouldExclude())
 	})
 }
+
+func TestWildcardLoadBalanceObject(t *testing.T) {
+	c := docker.FromDocker(t.Context(), &container.Summary{
+		Names: []string{"/whoami"},
+		State: "running",
+		Labels: map[string]string{
+			"proxy.aliases":        "first,second",
+			"proxy.*.load_balance": "link: whoami\nmode: round_robin\nsticky: true\nsticky_max_age: 2h\n",
+		},
+	}, types.DockerProviderConfig{})
+	routes, err := new(DockerProvider).routesFromContainerLabels(c)
+	require.NoError(t, err)
+	require.Len(t, routes, 2)
+	for _, r := range routes {
+		require.True(t, r.UseLoadBalance())
+		require.Equal(t, "whoami", r.LoadBalance.Link)
+		require.True(t, r.LoadBalance.Sticky)
+		require.Equal(t, 2*time.Hour, r.LoadBalance.StickyMaxAge)
+	}
+}
