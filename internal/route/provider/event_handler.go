@@ -49,6 +49,9 @@ func (handler *EventHandler) Handle(parent task.Parent, events []watcher.Event) 
 		}
 	}
 
+	// A stream can move to another route's listener in the same batch.
+	// Release changing listeners before binding any replacement streams.
+	var streams []*route.Route
 	for k, oldr := range oldRoutes {
 		newr, ok := newRoutes[k]
 		switch {
@@ -59,12 +62,20 @@ func (handler *EventHandler) Handle(parent task.Parent, events []watcher.Event) 
 				handler.Remove(oldr)
 			}
 		case handler.shouldUpdateRoute(forceReload, events, oldr, newr):
-			handler.Update(parent, oldr, newr)
+			oldr.FinishAndWait("route update")
+			if newr.Scheme.IsStream() {
+				streams = append(streams, newr)
+			} else {
+				handler.start(parent, newr, "update")
+			}
 		}
+	}
+	for _, r := range streams {
+		handler.start(parent, r, "update")
 	}
 	for k, newr := range newRoutes {
 		if _, ok := oldRoutes[k]; !ok {
-			handler.Add(parent, newr)
+			handler.start(parent, newr, "add")
 		}
 	}
 }
@@ -123,10 +134,10 @@ func (handler *EventHandler) match(event watcher.Event, rt *route.Route) bool {
 	return false
 }
 
-func (handler *EventHandler) Add(parent task.Parent, route *route.Route) {
+func (handler *EventHandler) start(parent task.Parent, route *route.Route, action string) {
 	err := handler.provider.startRoute(parent, route)
 	if err != nil {
-		handler.errs.AddSubjectf(err, "add")
+		handler.errs.AddSubjectf(err, "%s", action)
 		handler.activation.FailedRoutes = append(handler.activation.FailedRoutes, routing.RouteActivationIssue{Route: route.Alias, Err: gperr.Wrap(err)})
 		return
 	}
@@ -136,17 +147,6 @@ func (handler *EventHandler) Add(parent task.Parent, route *route.Route) {
 func (handler *EventHandler) Remove(route *route.Route) {
 	route.FinishAndWait("route removed")
 	handler.provider.lockDeleteRoute(route.Alias)
-}
-
-func (handler *EventHandler) Update(parent task.Parent, oldRoute *route.Route, newRoute *route.Route) {
-	oldRoute.FinishAndWait("route update")
-	err := handler.provider.startRoute(parent, newRoute)
-	if err != nil {
-		handler.errs.AddSubjectf(err, "update")
-		handler.activation.FailedRoutes = append(handler.activation.FailedRoutes, routing.RouteActivationIssue{Route: newRoute.Alias, Err: gperr.Wrap(err)})
-		return
-	}
-	handler.recordProxmoxDiscovery(newRoute)
 }
 
 func (handler *EventHandler) Log() {

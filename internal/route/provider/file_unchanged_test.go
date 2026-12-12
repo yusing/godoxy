@@ -1,6 +1,8 @@
 package provider
 
 import (
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -239,6 +241,43 @@ func TestFileRejectsBlankAliases(t *testing.T) {
 			_, ok := p.GetRoute("good")
 			require.True(t, ok)
 			require.ErrorContains(t, Validate(t.Context(), content), "empty alias")
+		})
+	}
+}
+
+func TestFileReloadSwapsStreamListeners(t *testing.T) {
+	for _, scheme := range []string{"tcp", "udp"} {
+		t.Run(scheme, func(t *testing.T) {
+			definition := func(a, b string) string {
+				return fmt.Sprintf(`one:
+  scheme: %[1]s
+  bind: 127.0.0.1
+  host: 127.0.0.1
+  port: "%[2]s:19001"
+  healthcheck: {disabled: true}
+two:
+  scheme: %[1]s
+  bind: 127.0.0.1
+  host: 127.0.0.1
+  port: "%[3]s:19002"
+  healthcheck: {disabled: true}
+`, scheme, a, b)
+			}
+			p, root, _, path := fileReloadFixture(t, definition("0", "0"))
+			listenerPort := func(alias string) string {
+				t.Helper()
+				r, ok := p.GetRoute(alias)
+				require.True(t, ok)
+				_, port, err := net.SplitHostPort(r.(routing.StreamRoute).LocalAddr().String())
+				require.NoError(t, err)
+				return port
+			}
+			a, b := listenerPort("one"), listenerPort("two")
+			require.NoError(t, os.WriteFile(path, []byte(definition(b, a)), 0o600))
+			reloadFile(p, root)
+			require.Empty(t, p.ActivationSnapshot().FailedRoutes)
+			require.Equal(t, b, listenerPort("one"))
+			require.Equal(t, a, listenerPort("two"))
 		})
 	}
 }

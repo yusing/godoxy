@@ -118,8 +118,7 @@ func TestStreamRouteReloadRebindsListenPort(t *testing.T) {
 
 			const reloads = 10
 			for i := range reloads {
-				// EventHandler.Update: stop the old stream, then start the
-				// replacement on the same listen address.
+				// Rebind the same address after the old stream stops.
 				current.FinishAndWait("route update")
 				next := startValidatedStreamRoute(t, parent, "reload-"+scheme.String(), scheme, listenPort)
 				require.Equal(t, listenPort, streamListenPort(t, next), "reload %d rebound a different port", i)
