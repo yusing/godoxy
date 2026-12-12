@@ -70,3 +70,40 @@ func TestStreamRouteCancellationKeepsNewOwner(t *testing.T) {
 	require.True(t, ok)
 	require.Same(t, second, current)
 }
+
+type shadowedSNIStreamRoute struct{ *fakeSNIStreamRoute }
+
+func (*shadowedSNIStreamRoute) PreferOver(any) bool { return false }
+
+func TestSNIRouteRegistrationKeepsPreferredOwner(t *testing.T) {
+	previousAddr, previousSNI := common.ProxyHTTPSAddr, common.SNIRoutingForTCPRoutes
+	common.ProxyHTTPSAddr, common.SNIRoutingForTCPRoutes = "127.0.0.1:0", true
+	t.Cleanup(func() {
+		common.ProxyHTTPSAddr, common.SNIRoutingForTCPRoutes = previousAddr, previousSNI
+	})
+	ep := NewTestEntrypoint(t, nil)
+	defer ep.Task().FinishAndWait(nil)
+	newRoute := func() *fakeSNIStreamRoute {
+		r := newFakeSNIStreamRoute(t, "app", common.ProxyHTTPSAddr, new(testConnProxyStream))
+		r.task = ep.Task().Subtask("stream", false)
+		return r
+	}
+	first := newRoute()
+	shadowed := &shadowedSNIStreamRoute{newRoute()}
+	require.NoError(t, ep.StartAddRoute(first))
+	require.NoError(t, ep.StartAddRoute(shadowed))
+	listener, ok := ep.sni.listeners.Load(common.ProxyHTTPSAddr)
+	require.True(t, ok)
+	assertOwner := func() {
+		t.Helper()
+		active, ok := ep.StreamRoutes().Get("app")
+		require.True(t, ok)
+		require.Same(t, first, active)
+		entry, ok := listener.match("app", findRouteKeyAnyDomain)
+		require.True(t, ok)
+		require.Same(t, active, entry.route)
+	}
+	assertOwner()
+	shadowed.task.FinishAndWait(nil)
+	assertOwner()
+}
