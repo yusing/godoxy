@@ -7,7 +7,7 @@ import (
 
 func (p *Provider) Statistics() routing.ProviderStats {
 	var rps, streams routing.RouteStats
-	for _, r := range p.routes {
+	for _, r := range p.lockCloneRoutes() {
 		switch r.Type() {
 		case route.RouteTypeHTTP:
 			rps.Add(r)
