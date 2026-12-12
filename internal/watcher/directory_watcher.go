@@ -2,6 +2,7 @@ package watcher
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,7 +22,7 @@ type DirWatcher struct {
 	dir string
 	w   *fsnotify.Watcher
 
-	fwMap map[string]*fileWatcher
+	fwMap map[string][]*fileSubscription
 	mu    sync.Mutex
 
 	eventCh          chan Event
@@ -55,7 +56,7 @@ func NewDirectoryWatcher(parent task.Parent, dirPath string) *DirWatcher {
 			Logger(),
 		dir:     dirPath,
 		w:       w,
-		fwMap:   make(map[string]*fileWatcher),
+		fwMap:   make(map[string][]*fileSubscription),
 		eventCh: make(chan Event, watcherChannelCapacity),
 		errCh:   make(chan error, watcherChannelCapacity),
 		task:    parent.Subtask("dir_watcher("+dirPath+")", true),
@@ -76,21 +77,7 @@ func (h *DirWatcher) Watch(parent task.Parent) Stream {
 }
 
 func (h *DirWatcher) Add(relPath string) Watcher {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	// check if the watcher already exists
-	s, ok := h.fwMap[relPath]
-	if ok {
-		return s
-	}
-	s = &fileWatcher{
-		relPath: relPath,
-		eventCh: make(chan Event, watcherChannelCapacity),
-		errCh:   make(chan error, watcherChannelCapacity),
-	}
-	h.fwMap[relPath] = s
-	return s
+	return &fileWatcher{dir: h, relPath: relPath}
 }
 
 func (h *DirWatcher) cleanup() {
@@ -100,10 +87,13 @@ func (h *DirWatcher) cleanup() {
 	h.w.Close()
 	close(h.eventCh)
 	close(h.errCh)
-	for _, fw := range h.fwMap {
-		close(fw.eventCh)
-		close(fw.errCh)
+	for _, subs := range h.fwMap {
+		for _, sub := range subs {
+			close(sub.events)
+			close(sub.errors)
+		}
 	}
+	h.fwMap = nil
 	h.task.Finish(nil)
 }
 
@@ -169,18 +159,15 @@ func (h *DirWatcher) dispatchEvent(relPath string, msg Event) bool {
 	}
 
 	h.mu.Lock()
-	w, ok := h.fwMap[relPath]
+	subs := slices.Clone(h.fwMap[relPath])
 	h.mu.Unlock()
-	if !ok {
-		h.Debug().Msg("file watcher not found: " + relPath)
-		return true
-	}
-
-	select {
-	case w.eventCh <- msg:
-		h.Debug().Msg("sent event to file watcher " + relPath)
-	case <-h.task.Context().Done():
-		return false
+	for _, sub := range subs {
+		select {
+		case sub.events <- msg:
+		case <-sub.done:
+		case <-h.task.Context().Done():
+			return false
+		}
 	}
 	return true
 }

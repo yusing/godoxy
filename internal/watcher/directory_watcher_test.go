@@ -2,6 +2,7 @@ package watcher
 
 import (
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
@@ -21,7 +22,7 @@ func TestDirWatcherDispatchesToFileWatcherWithoutDirectorySubscriber(t *testing.
 
 	w := &DirWatcher{
 		Logger:  zerolog.Nop(),
-		fwMap:   map[string]*fileWatcher{relPath: &fileWatcher{eventCh: fileEvents}},
+		fwMap:   map[string][]*fileSubscription{relPath: {{events: fileEvents}}},
 		eventCh: dirEvents,
 		task:    watcherTask,
 	}
@@ -40,4 +41,35 @@ func TestDirWatcherDispatchesToFileWatcherWithoutDirectorySubscriber(t *testing.
 	for range watcherChannelCapacity + 1 {
 		require.Equal(t, event, <-fileEvents)
 	}
+}
+
+func TestCanceledFileWatcherDoesNotBlockReloads(t *testing.T) {
+	parent := task.GetTestTask(t)
+	w := NewDirectoryWatcher(parent, t.TempDir())
+	provider := parent.Subtask("provider", false)
+	file := w.Add("routes.yml")
+	old := file.Watch(provider)
+	config := w.Add("config.yml").Watch(parent)
+	for range watcherChannelCapacity {
+		require.True(t, w.dispatchEvent("routes.yml", Event{ActorName: "old"}))
+	}
+
+	done := make(chan bool, 1)
+	go func() {
+		done <- w.dispatchEvent("routes.yml", Event{ActorName: "pending"}) &&
+			w.dispatchEvent("config.yml", Event{ActorName: "config"})
+	}()
+	provider.FinishAndWait(nil)
+	select {
+	case ok := <-done:
+		require.True(t, ok)
+	case <-time.After(time.Second):
+		<-old.Events
+		<-done
+		t.Fatal("removed provider blocked config reload")
+	}
+	require.Equal(t, "config", (<-config.Events).ActorName)
+	current := file.Watch(parent)
+	require.True(t, w.dispatchEvent("routes.yml", Event{ActorName: "new"}))
+	require.Equal(t, "new", (<-current.Events).ActorName)
 }
