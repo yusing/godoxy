@@ -41,6 +41,7 @@ func Validate(ctx context.Context, r *route.Route) (impl routing.Route, agent *a
 				return nil, nil, fmt.Errorf("agent %s not found", r.Agent)
 			}
 		}
+		r.SetResolvedAgent(agent)
 	}
 
 	if state := config.FromCtx(ctx); state != nil {

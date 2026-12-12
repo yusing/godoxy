@@ -387,6 +387,11 @@ func (r *Route) Type() RouteType {
 	panic(fmt.Errorf("unexpected scheme %s for alias %s", r.Scheme, r.Alias))
 }
 
+// SetResolvedAgent makes the configured agent available during route construction.
+func (r *Route) SetResolvedAgent(a *agentpool.Agent) {
+	r.agent = a
+}
+
 func (r *Route) GetAgent() *agentpool.Agent {
 	if r.Container != nil && r.Container.Agent != nil {
 		return r.Container.Agent
