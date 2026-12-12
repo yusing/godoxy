@@ -98,7 +98,8 @@ type LoadBalancer struct {
 **Key Methods:**
 
 ```go
-// Create a new load balancer from configuration
+// Mode accepts both compact and underscored names such as iphash
+// and ip_hash. The first backend with a mode sets it for the link.
 func New(cfg *lbconfig.Config) *LoadBalancer
 
 // Start the load balancer as a background task

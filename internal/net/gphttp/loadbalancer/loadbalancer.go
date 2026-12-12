@@ -49,8 +49,10 @@ type (
 const maxWeight int = 100
 
 func New(cfg *lbconfig.Config) *LoadBalancer {
+	initial := *cfg
+	initial.Mode = lbconfig.ModeUnset
 	lb := &LoadBalancer{
-		Config: cfg,
+		Config: &initial,
 		pool:   pool.New[types.LoadBalancerServer]("loadbalancer."+cfg.Link, "loadbalancers"),
 		l:      log.With().Str("name", cfg.Link).Logger(),
 	}
