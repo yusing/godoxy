@@ -183,10 +183,6 @@ func (s HealthStatus) Good() bool {
 	return s&HealthyMask != 0
 }
 
-func (s HealthStatus) Bad() bool {
-	return s&HealthyMask == 0
-}
-
 func (s HealthStatus) Idling() bool {
 	return s&IdlingMask != 0
 }
