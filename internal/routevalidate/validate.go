@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 
 	"github.com/yusing/godoxy/internal/agentpool"
 	"github.com/yusing/godoxy/internal/common"
@@ -20,6 +21,9 @@ import (
 )
 
 func Validate(ctx context.Context, r *route.Route) (impl routing.Route, agent *agentpool.Agent, err error) {
+	if strings.TrimSpace(r.Alias) == "" {
+		return nil, nil, errors.New("empty alias")
+	}
 	if err := ValidateAddressSources(ctx, r); err != nil {
 		return nil, nil, err
 	}

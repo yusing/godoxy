@@ -48,8 +48,29 @@ func removeXPrefix(m map[string]any) error {
 	return nil
 }
 
+// The generic map decoder retains partially populated values on error.
+// A file reload may apply valid siblings, so only publish complete entries.
+type fileRoutes route.Routes
+
+func (routes *fileRoutes) UnmarshalMap(definitions map[string]any) error {
+	decoded := make(route.Routes, len(definitions))
+	var errs gperr.Builder
+	for alias, definition := range definitions {
+		if strings.TrimSpace(alias) == "" {
+			errs.Adds("empty alias")
+			continue
+		}
+		if err := serialization.MapUnmarshalValidate(map[string]any{alias: definition}, &decoded); err != nil {
+			delete(decoded, alias)
+			errs.Add(err)
+		}
+	}
+	*routes = fileRoutes(decoded)
+	return errs.Error()
+}
+
 func validate(data []byte) (routes route.Routes, err error) {
-	err = serialization.UnmarshalValidate(data, &routes, yaml.Unmarshal, removeXPrefix)
+	err = serialization.UnmarshalValidate(data, (*fileRoutes)(&routes), yaml.Unmarshal, removeXPrefix)
 	return routes, err
 }
 
@@ -59,7 +80,7 @@ func validate(data []byte) (routes route.Routes, err error) {
 // (anchors resolved, environment references expanded, x- keys removed), so
 // its keys are the loaded aliases.
 func validateWithFingerprints(data []byte) (routes route.Routes, fps map[string]string, err error) {
-	err = serialization.UnmarshalValidate(data, &routes, yaml.Unmarshal, removeXPrefix, func(m map[string]any) error {
+	err = serialization.UnmarshalValidate(data, (*fileRoutes)(&routes), yaml.Unmarshal, removeXPrefix, func(m map[string]any) error {
 		fps = fingerprintDefinitions(m)
 		return nil
 	})

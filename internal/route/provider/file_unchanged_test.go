@@ -207,3 +207,38 @@ func TestFileReloadReadsChangedRuleFile(t *testing.T) {
 	reloadFile(p, root)
 	require.Equal(t, http.StatusUnauthorized, response())
 }
+
+func TestFileReloadRejectsInvalidPort(t *testing.T) {
+	p, root, ep, file := fileReloadFixture(t, unchangedRoutesYAML)
+	before, ok := p.GetRoute("plex")
+	require.True(t, ok)
+	changed := strings.Replace(unchangedRoutesYAML, "32400", "invalid", 1)
+	changed = strings.Replace(changed, "5000", "5001", 1)
+	require.NoError(t, os.WriteFile(file, []byte(changed), 0o600))
+	reloadFile(p, root)
+
+	active, ok := ep.HTTPRoutes().Get("plex")
+	require.True(t, ok)
+	require.Same(t, before, active, "a bad port must not replace the last working upstream")
+	sibling, ok := ep.HTTPRoutes().Get("nas")
+	require.True(t, ok)
+	require.Equal(t, "5001", sibling.TargetURL().Port())
+	require.Equal(t, routing.ProviderActivationDegraded, p.ActivationSnapshot().Health())
+}
+
+func TestFileRejectsBlankAliases(t *testing.T) {
+	for _, alias := range []string{"", "   "} {
+		t.Run("quoted_"+alias, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "routes.yml")
+			content := []byte("'" + alias + "': {host: localhost, port: 8080}\ngood: {port: 8081}\n")
+			require.NoError(t, os.WriteFile(file, content, 0o600))
+			p := newProvider(routing.ProviderTypeFile)
+			p.ProviderImpl = &FileProvider{fileName: "routes.yml", path: file}
+			require.ErrorContains(t, p.LoadRoutes(t.Context()), "empty alias")
+			require.Equal(t, 1, p.NumRoutes())
+			_, ok := p.GetRoute("good")
+			require.True(t, ok)
+			require.ErrorContains(t, Validate(t.Context(), content), "empty alias")
+		})
+	}
+}
