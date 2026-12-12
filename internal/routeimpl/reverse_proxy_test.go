@@ -565,3 +565,31 @@ func TestReverseProxyRouteClosesIdleConnectionsOnCancel(t *testing.T) {
 
 	require.Equal(t, 1, transport.closeIdleConnectionsCalls)
 }
+
+func TestLoadBalancerRejectsOccupiedLink(t *testing.T) {
+	for _, owner := range []routing.HTTPRoute{
+		&routeimpl.ReverseProxyRoute{Route: &route.Route{Alias: "api"}},
+		&routeimpl.FileServer{Route: &route.Route{Alias: "api"}},
+	} {
+		t.Run(fmt.Sprintf("%T", owner), func(t *testing.T) {
+			parent := task.GetTestTask(t)
+			ep := newTestEntrypoint()
+			entrypoint.SetCtx(parent, ep)
+			upstream := httptest.NewServer(http.NotFoundHandler())
+			defer upstream.Close()
+			ep.httpRoutes.Add(owner)
+			candidate := &route.Route{
+				Alias: "backend", Scheme: route.SchemeHTTP, Host: "127.0.0.1",
+				Port: route.Port{Proxy: upstream.Listener.Addr().(*net.TCPAddr).Port},
+				LoadBalance: &loadbalancer.Config{Link: "api"},
+			}
+			require.NoError(t, candidate.ValidateContext(parent.Context()))
+			require.NotPanics(t, func() {
+				require.ErrorContains(t, candidate.Start(parent), "api")
+			})
+			current, ok := ep.httpRoutes.Get("api")
+			require.True(t, ok)
+			require.Same(t, owner, current)
+		})
+	}
+}
