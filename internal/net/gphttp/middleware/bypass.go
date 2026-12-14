@@ -130,7 +130,13 @@ func (c *checkBypass) before(w http.ResponseWriter, r *http.Request) (proceedNex
 	if isRouteMiddlewareConsumed(r, c.name) {
 		return true
 	}
-	if c.modReq == nil || c.shouldModReqBypass(w, r) {
+	if c.modReq == nil {
+		return true
+	}
+	if c.shouldModReqBypass(w, r) {
+		if auth, ok := c.modReq.(*forwardAuthMiddleware); ok {
+			auth.stripClientIdentity(r.Header)
+		}
 		return true
 	}
 	// log.Debug().Str("middleware", c.name).Str("url", r.Host+r.URL.Path).Msg("modifying request")
