@@ -8,6 +8,8 @@ import (
 	entrypoint "github.com/yusing/godoxy/internal/entrypoint"
 	"github.com/yusing/godoxy/internal/homepage/icons"
 	iconfetch "github.com/yusing/godoxy/internal/homepage/icons/fetch"
+	"github.com/yusing/godoxy/internal/route"
+	"github.com/yusing/godoxy/internal/routing"
 	apitypes "github.com/yusing/goutils/apitypes"
 
 	_ "unsafe"
@@ -26,7 +28,7 @@ type GetFavIconRequest struct {
 // @Tags			v1
 // @Accept			json
 // @Produce		image/svg+xml,image/x-icon,image/png,image/webp
-// @Param			url		query		string	false	"URL of the route"
+// @Param			url		query		string	false	"Catalog reference or configured absolute icon URL"
 // @Param			alias	query		string	false	"Alias of the route"
 // @Success		200		{array}		iconfetch.Result
 // @Failure		400		{object}	apitypes.ErrorResponse "Bad Request: alias is empty or route is not HTTPRoute"
@@ -51,6 +53,15 @@ func FavIcon(c *gin.Context) {
 			return
 		}
 		icon := &iconURL
+		if icon.Source == icons.SourceAbsolute {
+			// The dashboard sends saved icons by URL, not just by alias. Only
+			// fetch a URL supplied by the server's current route configuration.
+			icon = configuredAbsoluteIcon(c.Request.Context(), request.URL)
+			if icon == nil {
+				c.JSON(http.StatusNotFound, apitypes.Error("icon not found"))
+				return
+			}
+		}
 		if request.Variant != icons.VariantNone {
 			icon = icon.WithVariant(request.Variant)
 		}
@@ -70,6 +81,40 @@ func FavIcon(c *gin.Context) {
 		return
 	}
 	c.Data(result.StatusCode, result.ContentType(), result.Icon)
+}
+
+func configuredAbsoluteIcon(ctx context.Context, rawURL string) *icons.URL {
+	ep := entrypoint.FromCtx(ctx)
+	if ep == nil {
+		return nil
+	}
+	matches := func(icon *icons.URL) bool {
+		return icon != nil && icon.Source == icons.SourceAbsolute && icon.URL() == rawURL
+	}
+	// The Routes UI displays the base route's icon even when the dashboard
+	// uses an override. Check both, and only for currently active routes.
+	baseIcon := func(r routing.Route) *icons.URL {
+		if cfg, ok := r.(interface{ Base() *route.Route }); ok {
+			if hp := cfg.Base().Homepage; hp != nil {
+				return hp.Icon
+			}
+		}
+		return nil
+	}
+	for _, r := range ep.HTTPRoutes().Iter {
+		if icon := r.HomepageItem().Icon; matches(icon) {
+			return icon
+		}
+		if icon := baseIcon(r); matches(icon) {
+			return icon
+		}
+	}
+	for _, r := range ep.StreamRoutes().Iter {
+		if icon := baseIcon(r); matches(icon) {
+			return icon
+		}
+	}
+	return nil
 }
 
 //go:linkname GetFavIconFromAlias v1.GetFavIconFromAlias
