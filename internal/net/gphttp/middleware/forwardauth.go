@@ -48,15 +48,20 @@ func (m *forwardAuthMiddleware) setup() {
 	}
 }
 
+func foldHeaderName(key string) string {
+	return strings.ToLower(strings.ReplaceAll(key, "_", "-"))
+}
+
 // Only the auth response can supply identity, even when authentication is bypassed.
 func (m *forwardAuthMiddleware) stripClientIdentity(h http.Header) {
 	for key := range h {
-		if strings.HasPrefix(http.CanonicalHeaderKey(key), "Remote-") {
+		name := foldHeaderName(key)
+		if strings.HasPrefix(name, "remote-") {
 			delete(h, key)
 			continue
 		}
 		for _, identity := range m.AuthResponseHeaders {
-			if strings.EqualFold(key, identity) {
+			if name == foldHeaderName(identity) {
 				delete(h, key)
 				break
 			}
@@ -101,9 +106,9 @@ func (m *forwardAuthMiddleware) before(w http.ResponseWriter, r *http.Request) (
 	httpheaders.RemoveHopByHopHeaders(req.Header)
 	// Forward credentials, but derive proxy metadata from the request itself.
 	for key := range req.Header {
-		name := http.CanonicalHeaderKey(key)
-		if name == "Forwarded" || name == "X-Auth-Request-Redirect" || strings.EqualFold(key, httpheaders.HeaderXRealIP) ||
-			strings.HasPrefix(name, "X-Original-") || strings.HasPrefix(name, "X-Forwarded-") {
+		name := foldHeaderName(key)
+		if name == "forwarded" || name == "x-auth-request-redirect" || name == "x-real-ip" ||
+			strings.HasPrefix(name, "x-original-") || strings.HasPrefix(name, "x-forwarded-") {
 			delete(req.Header, key)
 		}
 	}
