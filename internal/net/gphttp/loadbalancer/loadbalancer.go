@@ -410,15 +410,15 @@ func (lb *LoadBalancer) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			attemptReq = r.Clone(r.Context())
 			attemptReq.Body = r.Body
 		}
-		attemptRW := rw
-		var retryRW *retryResponseWriter
+		var origHeaders http.Header
 		shouldRetry := false
 		if !isFinal {
-			retryRW = newRetryResponseWriter(rw)
-			attemptRW = retryRW
-			attemptReq = attemptReq.WithContext(reverseproxy.WithOnTransportError(attemptReq.Context(), func(err error) bool {
+			origHeaders = rw.Header().Clone()
+			var retrySuppressed atomic.Bool
+			ctx := types.WithRetrySuppressed(attemptReq.Context(), &retrySuppressed)
+			attemptReq = attemptReq.WithContext(reverseproxy.WithOnTransportError(ctx, func(err error) bool {
 				if isRetryableTransportError(err, r, bodyDetector) {
-					retryRW.suppressed.Store(true)
+					retrySuppressed.Store(true)
 					shouldRetry = true
 					return true
 				}
@@ -427,15 +427,18 @@ func (lb *LoadBalancer) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 
 		if wrapper, ok := lb.impl.(serverServeWrapper); ok {
-			wrapper.ServeServer(selectedServer, attemptRW, attemptReq)
+			wrapper.ServeServer(selectedServer, rw, attemptReq)
 		} else {
-			selectedServer.ServeHTTP(attemptRW, attemptReq)
+			selectedServer.ServeHTTP(rw, attemptReq)
 		}
 
 		if !shouldRetry {
 			return
 		}
 
+		if origHeaders != nil {
+			restoreResponseHeaders(rw.Header(), origHeaders)
+		}
 		if wroteStickyCookie {
 			removeStickySetCookie(rw)
 		}
@@ -597,68 +600,11 @@ func isRetryableTransportError(err error, r *http.Request, bodyDetector *readDet
 	return false
 }
 
-type retryResponseWriter struct {
-	inner      http.ResponseWriter
-	header     http.Header
-	suppressed atomic.Bool
-	committed  bool
-}
-
-func newRetryResponseWriter(inner http.ResponseWriter) *retryResponseWriter {
-	return &retryResponseWriter{
-		inner:  inner,
-		header: make(http.Header),
+func restoreResponseHeaders(dst, orig http.Header) {
+	clear(dst)
+	for k, vals := range orig {
+		dst[k] = append([]string(nil), vals...)
 	}
-}
-
-func (w *retryResponseWriter) Header() http.Header {
-	if w.committed {
-		return w.inner.Header()
-	}
-	return w.header
-}
-
-func (w *retryResponseWriter) commitHeaders() {
-	if w.committed {
-		return
-	}
-	dst := w.inner.Header()
-	for k, vals := range w.header {
-		for _, v := range vals {
-			dst.Add(k, v)
-		}
-	}
-	w.committed = true
-}
-
-func (w *retryResponseWriter) WriteHeader(code int) {
-	if w.suppressed.Load() {
-		return
-	}
-	w.commitHeaders()
-	w.inner.WriteHeader(code)
-}
-
-func (w *retryResponseWriter) Write(p []byte) (int, error) {
-	if w.suppressed.Load() {
-		return len(p), nil
-	}
-	w.commitHeaders()
-	return w.inner.Write(p)
-}
-
-func (w *retryResponseWriter) Flush() {
-	if w.suppressed.Load() {
-		return
-	}
-	w.commitHeaders()
-	if f, ok := w.inner.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-func (w *retryResponseWriter) Unwrap() http.ResponseWriter {
-	return w.inner
 }
 
 func isIdempotentMethod(method string) bool {

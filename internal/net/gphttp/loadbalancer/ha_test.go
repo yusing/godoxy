@@ -666,7 +666,11 @@ func TestRetrySuppressesBufferedRuleFlushAndIsolatesRequestMutations(t *testing.
 	primaryHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path = "/api" + r.URL.Path
 		r.Header.Set("X-Rewritten", "primary")
+		w.Header().Set("X-Primary-Pre", "leaked")
 		defer func() {
+			if types.IsRetrySuppressed(r.Context()) {
+				return
+			}
 			w.Header().Set("X-Primary-Rule", "leaked")
 			w.WriteHeader(http.StatusOK)
 		}()
@@ -698,6 +702,7 @@ func TestRetrySuppressesBufferedRuleFlushAndIsolatesRequestMutations(t *testing.
 
 	require.Equal(t, http.StatusFound, rec.Code)
 	require.Equal(t, "/redirected", rec.Header().Get("Location"))
+	require.Empty(t, rec.Header().Get("X-Primary-Pre"))
 	require.Empty(t, rec.Header().Get("X-Primary-Rule"))
 	require.Equal(t, "/api/items", backupSawPath)
 	require.Empty(t, backupSawHeader)

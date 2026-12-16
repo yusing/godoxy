@@ -11,6 +11,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/rs/zerolog/log"
 	"github.com/yusing/godoxy/internal/serialization"
+	"github.com/yusing/godoxy/internal/types"
 	gperr "github.com/yusing/goutils/errs"
 	httputils "github.com/yusing/goutils/http"
 
@@ -396,6 +397,9 @@ func (rules Rules) BuildHandler(up http.HandlerFunc) http.HandlerFunc {
 			rm = httputils.NewPassthroughResponseModifier(w)
 		}
 		defer func() {
+			if types.IsRetrySuppressed(r.Context()) {
+				return
+			}
 			if _, err := rm.FlushRelease(); err != nil {
 				logFlushError(err, r)
 			}
@@ -460,6 +464,9 @@ func (rules Rules) BuildHandler(up http.HandlerFunc) http.HandlerFunc {
 			} else if !preTerminated && !defaultTerminatedInPre {
 				up(rm, r)
 			}
+		}
+		if types.IsRetrySuppressed(r.Context()) {
+			return
 		}
 
 		// Run post commands for rules that actually executed in pre phase,
