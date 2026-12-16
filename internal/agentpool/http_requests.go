@@ -54,7 +54,8 @@ func (agent *Agent) DoHealthCheck(timeout time.Duration, query string) (ret Heal
 
 	start := time.Now()
 	err = agent.fasthttpHcClient.DoTimeout(req, resp, timeout)
-	ret.Latency = time.Since(start)
+	rtt := time.Since(start)
+	ret.Latency = rtt
 	if err != nil {
 		return ret, err
 	}
@@ -68,6 +69,7 @@ func (agent *Agent) DoHealthCheck(timeout time.Duration, query string) (ret Heal
 			return ret, err
 		}
 	}
+	ret.Latency = rtt
 	return ret, nil
 }
 

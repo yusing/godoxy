@@ -21,7 +21,7 @@ type ipHash struct {
 
 var (
 	_ impl            = (*ipHash)(nil)
-	_ customServeHTTP = (*ipHash)(nil)
+	_ requestPreparer = (*ipHash)(nil)
 )
 
 func (lb *LoadBalancer) newIPHash() impl {
@@ -56,21 +56,12 @@ func (impl *ipHash) OnRemoveServer(srv types.LoadBalancerServer) {
 	}
 }
 
-func (impl *ipHash) ServeHTTP(available types.LoadBalancerServers, rw http.ResponseWriter, r *http.Request) {
+func (impl *ipHash) PrepareRequest(rw http.ResponseWriter, r *http.Request) bool {
 	if impl.realIP != nil {
 		// resolve real client IP
-		if proceed := impl.realIP.TryModifyRequest(rw, r); !proceed {
-			return
-		}
+		return impl.realIP.TryModifyRequest(rw, r)
 	}
-
-	srv := impl.ChooseServer(available, r)
-	if srv == nil {
-		http.Error(rw, "Service unavailable", http.StatusServiceUnavailable)
-		return
-	}
-
-	srv.ServeHTTP(rw, r)
+	return true
 }
 
 func (impl *ipHash) ChooseServer(available types.LoadBalancerServers, r *http.Request) types.LoadBalancerServer {

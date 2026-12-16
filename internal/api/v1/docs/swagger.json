@@ -1556,6 +1556,11 @@
     },
     "LoadBalancerConfig": {
       "properties": {
+        "failback_delay": {
+          "type": "integer",
+          "x-nullable": false,
+          "x-omitempty": false
+        },
         "link": {
           "type": "string",
           "x-nullable": false,
@@ -1569,6 +1574,21 @@
         "options": {
           "additionalProperties": {},
           "type": "object",
+          "x-nullable": false,
+          "x-omitempty": false
+        },
+        "prefer_local": {
+          "type": "boolean",
+          "x-nullable": false,
+          "x-omitempty": false
+        },
+        "priority": {
+          "type": "integer",
+          "x-nullable": false,
+          "x-omitempty": false
+        },
+        "retry_on_connect": {
+          "type": "boolean",
           "x-nullable": false,
           "x-omitempty": false
         },
@@ -1597,14 +1617,18 @@
         "",
         "roundrobin",
         "leastconn",
-        "iphash"
+        "iphash",
+        "failover",
+        "lowestlatency"
       ],
       "type": "string",
       "x-enum-varnames": [
         "ModeUnset",
         "ModeRoundRobin",
         "ModeLeastConn",
-        "ModeIPHash"
+        "ModeIPHash",
+        "ModeFailover",
+        "ModeLowestLatency"
       ],
       "x-nullable": false,
       "x-omitempty": false
@@ -5422,7 +5446,7 @@
         "operationId": "favicon",
         "parameters": [
           {
-            "description": "URL of the route",
+            "description": "Catalog reference or configured absolute icon URL",
             "in": "query",
             "name": "url",
             "type": "string"

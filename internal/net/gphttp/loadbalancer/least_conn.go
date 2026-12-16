@@ -14,8 +14,8 @@ type leastConn struct {
 }
 
 var (
-	_ impl            = (*leastConn)(nil)
-	_ customServeHTTP = (*leastConn)(nil)
+	_ impl               = (*leastConn)(nil)
+	_ serverServeWrapper = (*leastConn)(nil)
 )
 
 func (lb *LoadBalancer) newLeastConn() impl {
@@ -33,13 +33,7 @@ func (impl *leastConn) OnRemoveServer(srv types.LoadBalancerServer) {
 	impl.nConn.Delete(srv)
 }
 
-func (impl *leastConn) ServeHTTP(srvs types.LoadBalancerServers, rw http.ResponseWriter, r *http.Request) {
-	srv := impl.ChooseServer(srvs, r)
-	if srv == nil {
-		http.Error(rw, "Service unavailable", http.StatusServiceUnavailable)
-		return
-	}
-
+func (impl *leastConn) ServeServer(srv types.LoadBalancerServer, rw http.ResponseWriter, r *http.Request) {
 	minConn, ok := impl.nConn.Load(srv)
 	if !ok {
 		impl.l.Error().Msgf("[BUG] server %s not found", srv.Name())

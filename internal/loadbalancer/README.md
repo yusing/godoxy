@@ -25,22 +25,33 @@ not implement request distribution; that lives in `internal/net/gphttp/loadbalan
 
 ```go
 type Config struct {
-    Link         string
-    Mode         Mode
-    Weight       int
-    Sticky       bool
-    StickyMaxAge time.Duration
-    Options      map[string]any
+    Link           string
+    Mode           Mode
+    Weight         int
+    Priority       int
+    PreferLocal    bool
+    RetryOnConnect *bool
+    FailbackDelay  time.Duration
+    Sticky         bool
+    StickyMaxAge   time.Duration
+    Options        map[string]any
 }
 ```
 
 ```go
 const (
-    ModeUnset      Mode = ""
-    ModeRoundRobin Mode = "roundrobin"
-    ModeLeastConn  Mode = "leastconn"
-    ModeIPHash     Mode = "iphash"
+    ModeUnset         Mode = ""
+    ModeRoundRobin    Mode = "roundrobin"
+    ModeLeastConn     Mode = "leastconn"
+    ModeIPHash        Mode = "iphash"
+    ModeFailover      Mode = "failover"
+    ModeLowestLatency Mode = "lowestlatency"
 )
 ```
+
+`Priority` orders failover tiers (lower value means higher priority; default `0`).
+`PreferLocal` prefers direct (non-agent) backends when healthy.
+`RetryOnConnect` defaults to enabled (`nil`) and retries pre-header dial errors or safe idempotent stale-connection errors on up to 3 distinct backends.
+`FailbackDelay` configures hysteresis before failing back to a recovered higher-priority tier.
 
 Use `internal/net/gphttp/loadbalancer` for the runtime `LoadBalancer` and server pool.

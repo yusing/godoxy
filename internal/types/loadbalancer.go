@@ -16,6 +16,9 @@ type (
 		URL() *nettypes.URL
 		Weight() int
 		SetWeight(weight int)
+		Priority() int
+		IsLocal() bool
+		AgentAddr() string
 		TryWake() error
 	}
 	LoadBalancerServers []LoadBalancerServer

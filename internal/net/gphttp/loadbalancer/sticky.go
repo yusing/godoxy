@@ -11,6 +11,8 @@ import (
 	"github.com/yusing/godoxy/internal/types"
 )
 
+const stickyCookieName = "godoxy_lb_sticky"
+
 func hashServerKey(key string) string {
 	h := xxhash3.HashString(key)
 	as8bytes := *(*[8]byte)(unsafe.Pointer(&h))
@@ -19,7 +21,7 @@ func hashServerKey(key string) string {
 
 // getStickyServer extracts the sticky session cookie and returns the corresponding server
 func getStickyServer(r *http.Request, srvs []types.LoadBalancerServer) types.LoadBalancerServer {
-	cookie, err := r.Cookie("godoxy_lb_sticky")
+	cookie, err := r.Cookie(stickyCookieName)
 	if err != nil {
 		return nil
 	}
@@ -36,7 +38,7 @@ func getStickyServer(r *http.Request, srvs []types.LoadBalancerServer) types.Loa
 // setStickyCookie sets a cookie to maintain sticky session with a specific server
 func setStickyCookie(rw http.ResponseWriter, r *http.Request, srv types.LoadBalancerServer, maxAge time.Duration) {
 	http.SetCookie(rw, &http.Cookie{
-		Name:     "godoxy_lb_sticky",
+		Name:     stickyCookieName,
 		Value:    hashServerKey(srv.Key()),
 		Path:     "/",
 		MaxAge:   int(maxAge.Seconds()),
@@ -44,6 +46,19 @@ func setStickyCookie(rw http.ResponseWriter, r *http.Request, srv types.LoadBala
 		HttpOnly: true,
 		Secure:   isSecure(r),
 	})
+}
+
+func removeStickySetCookie(rw http.ResponseWriter) {
+	cookies := rw.Header().Values("Set-Cookie")
+	if len(cookies) == 0 {
+		return
+	}
+	rw.Header().Del("Set-Cookie")
+	for _, c := range cookies {
+		if !strings.HasPrefix(c, stickyCookieName+"=") {
+			rw.Header().Add("Set-Cookie", c)
+		}
+	}
 }
 
 func isSecure(r *http.Request) bool {

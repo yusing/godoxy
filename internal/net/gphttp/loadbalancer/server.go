@@ -3,6 +3,7 @@ package loadbalancer
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/yusing/godoxy/internal/health"
 	idlewatcher "github.com/yusing/godoxy/internal/idlewatcher/runtime"
@@ -15,17 +16,19 @@ type server struct {
 	agentAddr string
 	url       *nettypes.URL
 	weight    int
+	priority  int
 
 	http.Handler `json:"-"`
 	health.HealthMonitor
 }
 
-func NewServer(name, agentAddr string, url *nettypes.URL, weight int, handler http.Handler, healthMon health.HealthMonitor) types.LoadBalancerServer {
+func NewServer(name, agentAddr string, url *nettypes.URL, weight, priority int, handler http.Handler, healthMon health.HealthMonitor) types.LoadBalancerServer {
 	srv := &server{
 		name:          name,
 		agentAddr:     agentAddr,
 		url:           url,
 		weight:        weight,
+		priority:      priority,
 		Handler:       handler,
 		HealthMonitor: healthMon,
 	}
@@ -53,6 +56,32 @@ func (srv *server) Weight() int {
 
 func (srv *server) SetWeight(weight int) {
 	srv.weight = weight
+}
+
+func (srv *server) Priority() int {
+	return srv.priority
+}
+
+func (srv *server) IsLocal() bool {
+	return srv.agentAddr == ""
+}
+
+func (srv *server) AgentAddr() string {
+	return srv.agentAddr
+}
+
+func (srv *server) Status() health.HealthStatus {
+	if srv.HealthMonitor == nil {
+		return health.StatusHealthy
+	}
+	return srv.HealthMonitor.Status()
+}
+
+func (srv *server) Latency() time.Duration {
+	if srv.HealthMonitor == nil {
+		return 0
+	}
+	return srv.HealthMonitor.Latency()
 }
 
 func (srv *server) String() string {

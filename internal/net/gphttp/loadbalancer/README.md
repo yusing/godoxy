@@ -15,10 +15,14 @@ graph TD
     C -->|Round Robin| D[RoundRobin]
     C -->|Least Connections| E[LeastConn]
     C -->|IP Hash| F[IPHash]
+    C -->|Failover| FA[Failover]
+    C -->|Lowest Latency| LL[LowestLatency]
 
     D --> G[Available Servers]
     E --> G
     F --> G
+    FA --> G
+    LL --> G
 
     G --> H[Server Selection]
     H --> I{Sticky Session?}
@@ -83,6 +87,14 @@ graph LR
     Client3["Client IP: 192.168.1.30"] -->|Hash| ServerA
 ```
 
+### Failover
+
+Routes traffic to the lowest-numbered healthy `Priority` tier (default `0`), with optional `PreferLocal` filtering within the active tier and deterministic round-robin tie-breaking sorted by server key. When a higher-priority tier recovers, `FailbackDelay` delays failback until the tier stays continuously healthy for the configured duration, with immediate bypass if the active lower tier loses all healthy servers. Tier transitions emit load-balancer events and notifications.
+
+### Lowest Latency
+
+Routes traffic to the healthy measured backend with the lowest smoothed latency using an EWMA (`0.3 * sample + 0.7 * prev`) and a deadband (`10ms` and `20%`) to prevent flapping. Optional `PreferLocal` restricts candidates to direct backends when available. Idling or unmeasured (`Latency() <= 0`) servers are sorted after measured servers, falling back to local servers then deterministic round-robin.
+
 ## Core Components
 
 ### LoadBalancer
@@ -129,13 +141,14 @@ type server struct {
     agentAddr string
     url       *nettypes.URL
     weight    int
+    priority  int
     http.Handler
     health.HealthMonitor
 }
 
 // Create a new backend server
 func NewServer(
-    name, agentAddr string, url *nettypes.URL, weight int,
+    name, agentAddr string, url *nettypes.URL, weight, priority int,
     handler http.Handler, healthMon health.HealthMonitor,
 ) types.LoadBalancerServer
 ```
@@ -154,6 +167,9 @@ type LoadBalancerServer interface {
     Key() string
     Weight() int
     SetWeight(weight int)
+    Priority() int
+    IsLocal() bool
+    AgentAddr() string
     Status() health.HealthStatus
     Latency() time.Duration
     ServeHTTP(rw http.ResponseWriter, r *http.Request)
@@ -189,10 +205,12 @@ Secure: Based on TLS/Forwarded-Proto
 
 ```go
 const (
-    ModeUnset      = ""
-    ModeRoundRobin = "roundrobin"
-    ModeLeastConn  = "leastconn"
-    ModeIPHash     = "iphash"
+    ModeUnset         = ""
+    ModeRoundRobin    = "roundrobin"
+    ModeLeastConn     = "leastconn"
+    ModeIPHash        = "iphash"
+    ModeFailover      = "failover"
+    ModeLowestLatency = "lowestlatency"
 )
 ```
 
@@ -200,11 +218,16 @@ const (
 
 ```go
 type Config struct {
-    Link   string              // Link name
-    Mode   Mode                // Balancing algorithm
-    Sticky bool                // Enable sticky sessions
-    StickyMaxAge time.Duration // Cookie max age
-    Options map[string]any     // Algorithm-specific options
+    Link           string         // Link name
+    Mode           Mode           // Balancing algorithm
+    Weight         int            // Server weight
+    Priority       int            // Failover tier priority (lower = higher priority)
+    PreferLocal    bool           // Prefer direct backends over agent-proxied backends
+    RetryOnConnect *bool          // Retry pre-header dial / safe stale-conn errors (default: true)
+    FailbackDelay  time.Duration  // Hysteresis before failing back to a higher-priority tier
+    Sticky         bool           // Enable sticky sessions
+    StickyMaxAge   time.Duration  // Cookie max age (default: 1h)
+    Options        map[string]any // Algorithm-specific options
 }
 ```
 
@@ -223,10 +246,10 @@ lb.Start(parentTask)
 
 // Add backend servers
 lb.AddServer(loadbalancer.NewServer(
-    "backend-1", "", url1, 10, handler1, health1,
+    "backend-1", "", url1, 10, 0, handler1, health1,
 ))
 lb.AddServer(loadbalancer.NewServer(
-    "backend-2", "", url2, 10, handler2, health2,
+    "backend-2", "", url2, 10, 0, handler2, health2,
 ))
 
 // Use as HTTP handler
@@ -271,9 +294,9 @@ lb := loadbalancer.New(config)
 
 ```go
 // Servers are balanced based on weight (max total: 100)
-lb.AddServer(NewServer("server1", "", url1, 30, handler, health))
-lb.AddServer(NewServer("server2", "", url2, 50, handler, health))
-lb.AddServer(NewServer("server3", "", url3, 20, handler, health))
+lb.AddServer(NewServer("server1", "", url1, 30, 0, handler, health))
+lb.AddServer(NewServer("server2", "", url2, 50, 0, handler, health))
+lb.AddServer(NewServer("server3", "", url3, 20, 0, handler, health))
 
 // Weights are auto-rebalanced if total != 100
 ```
@@ -282,7 +305,7 @@ lb.AddServer(NewServer("server3", "", url3, 20, handler, health))
 
 The load balancer integrates with the idlewatcher system:
 
-- Wake events path (`/api/wake`): Wakes all idle servers
+- Wake events path (`/api/wake`): Wakes only eligible servers (in failover mode, only the active tier so waking a primary does not wake a napping secondary)
 - Favicon and loading page paths: Bypassed for sticky session handling
 - Server wake support via `TryWake()` interface
 

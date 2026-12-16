@@ -1,9 +1,16 @@
 package loadbalancer
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"slices"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -14,6 +21,7 @@ import (
 	"github.com/yusing/godoxy/internal/types"
 	gperr "github.com/yusing/goutils/errs"
 	"github.com/yusing/goutils/events"
+	"github.com/yusing/goutils/http/reverseproxy"
 	"github.com/yusing/goutils/pool"
 	"github.com/yusing/goutils/task"
 )
@@ -26,8 +34,11 @@ type (
 		OnRemoveServer(srv types.LoadBalancerServer)
 		ChooseServer(srvs types.LoadBalancerServers, r *http.Request) types.LoadBalancerServer
 	}
-	customServeHTTP interface {
-		ServeHTTP(srvs types.LoadBalancerServers, rw http.ResponseWriter, r *http.Request)
+	requestPreparer interface {
+		PrepareRequest(rw http.ResponseWriter, r *http.Request) bool
+	}
+	serverServeWrapper interface {
+		ServeServer(srv types.LoadBalancerServer, rw http.ResponseWriter, r *http.Request)
 	}
 
 	LoadBalancer struct {
@@ -46,7 +57,10 @@ type (
 	}
 )
 
-const maxWeight int = 100
+const (
+	maxWeight         int = 100
+	maxConnectRetries int = 3
+)
 
 func New(cfg *lbconfig.Config) *LoadBalancer {
 	initial := *cfg
@@ -94,6 +108,10 @@ func (lb *LoadBalancer) updateImpl() {
 		lb.impl = lb.newLeastConn()
 	case lbconfig.ModeIPHash:
 		lb.impl = lb.newIPHash()
+	case lbconfig.ModeFailover:
+		lb.impl = lb.newFailover()
+	case lbconfig.ModeLowestLatency:
+		lb.impl = lb.newLowestLatency()
 	default: // should happen in test only
 		lb.impl = lb.newRoundRobin()
 	}
@@ -119,6 +137,25 @@ func (lb *LoadBalancer) UpdateConfigIfNeeded(cfg *lbconfig.Config) {
 
 		if len(lb.Options) == 0 && len(cfg.Options) > 0 {
 			lb.Options = cfg.Options
+		}
+		if !lb.Sticky && cfg.Sticky {
+			lb.Sticky = true
+		}
+		if lb.StickyMaxAge == 0 && cfg.StickyMaxAge > 0 {
+			lb.StickyMaxAge = cfg.StickyMaxAge
+		}
+		if lb.Sticky && lb.StickyMaxAge == 0 {
+			lb.StickyMaxAge = lbconfig.StickyMaxAgeDefault
+		}
+		if !lb.PreferLocal && cfg.PreferLocal {
+			lb.PreferLocal = true
+		}
+		if lb.RetryOnConnect == nil && cfg.RetryOnConnect != nil {
+			v := *cfg.RetryOnConnect
+			lb.RetryOnConnect = &v
+		}
+		if lb.FailbackDelay == 0 && cfg.FailbackDelay > 0 {
+			lb.FailbackDelay = cfg.FailbackDelay
 		}
 	}
 
@@ -223,14 +260,24 @@ func (lb *LoadBalancer) rebalance() (poolSize int) {
 }
 
 func (lb *LoadBalancer) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
-	srvs := lb.availServers()
-	if len(srvs) == 0 {
+	allAvail := lb.availServers()
+	if len(allAvail) == 0 {
 		http.Error(rw, "Service unavailable", http.StatusServiceUnavailable)
 		return
 	}
+
+	srvs := allAvail
+	if tf, ok := lb.impl.(tierFilter); ok {
+		srvs = tf.EligibleServers(allAvail)
+		if len(srvs) == 0 {
+			http.Error(rw, "Service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+	}
+
 	if r.URL.Path == idlewatcher.WakeEventsPath {
 		var errs gperr.Group
-		// wake all servers
+		// wake only eligible servers (e.g., active failover tier)
 		for _, srv := range srvs {
 			errs.Go(func() error {
 				err := srv.TryWake()
@@ -245,32 +292,103 @@ func (lb *LoadBalancer) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Check for idlewatcher requests or sticky sessions
-	if lb.Sticky || isIdlewatcherRequest(r) {
-		if selectedServer := getStickyServer(r, srvs); selectedServer != nil {
-			selectedServer.ServeHTTP(rw, r)
-			return
-		}
-		// No sticky session, choose a server and set cookie
-		selectedServer := lb.impl.ChooseServer(srvs, r)
-		if selectedServer != nil {
-			setStickyCookie(rw, r, selectedServer, lb.StickyMaxAge)
-			selectedServer.ServeHTTP(rw, r)
+	if prep, ok := lb.impl.(requestPreparer); ok {
+		if !prep.PrepareRequest(rw, r) {
 			return
 		}
 	}
 
-	if customServeHTTP, ok := lb.impl.(customServeHTTP); ok {
-		customServeHTTP.ServeHTTP(srvs, rw, r)
-		return
+	useSticky := lb.Sticky || isIdlewatcherRequest(r)
+	maxAttempts := 1
+	if lb.RetryOnConnectEnabled() && len(allAvail) > 1 {
+		maxAttempts = min(len(allAvail), maxConnectRetries)
 	}
 
-	selectedServer := lb.ChooseServer(srvs, r)
-	if selectedServer == nil {
-		http.Error(rw, "Service unavailable", http.StatusServiceUnavailable)
-		return
+	var bodyDetector *readDetectReader
+	if maxAttempts > 1 && r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
+		bodyDetector = &readDetectReader{ReadCloser: r.Body}
+		r.Body = bodyDetector
 	}
-	selectedServer.ServeHTTP(rw, r)
+
+	remainingTier := srvs
+	remainingAll := allAvail
+	tried := make(map[string]struct{}, maxAttempts)
+
+	for attempt := range maxAttempts {
+		var (
+			selectedServer    types.LoadBalancerServer
+			wroteStickyCookie bool
+		)
+
+		if len(remainingTier) > 0 {
+			if attempt == 0 && useSticky {
+				selectedServer = getStickyServer(r, remainingTier)
+			}
+			if selectedServer == nil {
+				selectedServer = lb.impl.ChooseServer(remainingTier, r)
+				if selectedServer != nil && useSticky {
+					setStickyCookie(rw, r, selectedServer, lb.StickyMaxAge)
+					wroteStickyCookie = true
+				}
+			}
+		} else if len(remainingAll) > 0 {
+			selectedServer = chooseFallbackServer(remainingAll, lb.PreferLocal)
+			if selectedServer != nil && useSticky {
+				setStickyCookie(rw, r, selectedServer, lb.StickyMaxAge)
+				wroteStickyCookie = true
+			}
+		}
+
+		if selectedServer == nil {
+			http.Error(rw, "Service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+
+		tried[selectedServer.Key()] = struct{}{}
+		nextRemainingTier := excludeServers(remainingTier, tried)
+		nextRemainingAll := excludeServers(remainingAll, tried)
+		isFinal := attempt == maxAttempts-1 || (len(nextRemainingTier) == 0 && len(nextRemainingAll) == 0)
+
+		attemptReq := r
+		shouldRetry := false
+		if !isFinal {
+			attemptReq = r.WithContext(reverseproxy.WithOnTransportError(r.Context(), func(err error) bool {
+				if isRetryableTransportError(err, r, bodyDetector) {
+					shouldRetry = true
+					return true
+				}
+				return false
+			}))
+		}
+
+		if wrapper, ok := lb.impl.(serverServeWrapper); ok {
+			wrapper.ServeServer(selectedServer, rw, attemptReq)
+		} else {
+			selectedServer.ServeHTTP(rw, attemptReq)
+		}
+
+		if !shouldRetry {
+			return
+		}
+
+		if wroteStickyCookie {
+			removeStickySetCookie(rw)
+		}
+		if bodyDetector != nil && bodyDetector.read.Load() {
+			if r.GetBody == nil {
+				return
+			}
+			newBody, err := r.GetBody()
+			if err != nil {
+				return
+			}
+			bodyDetector = &readDetectReader{ReadCloser: newBody}
+			r.Body = bodyDetector
+		}
+
+		remainingTier = nextRemainingTier
+		remainingAll = nextRemainingAll
+	}
 }
 
 // MarshalJSON implements health.HealthMonitor.
@@ -336,11 +454,25 @@ func (lb *LoadBalancer) Uptime() time.Duration {
 
 // Latency implements health.HealthMonitor.
 func (lb *LoadBalancer) Latency() time.Duration {
-	var sum time.Duration
-	for _, srv := range lb.pool.Iter {
-		sum += srv.Latency()
+	srvs := lb.availServers()
+	if len(srvs) == 0 {
+		return 0
 	}
-	return sum
+	if f, ok := lb.impl.(*failover); ok {
+		srvs = f.activeTierServers(srvs)
+	}
+	var sum time.Duration
+	var count int64
+	for _, srv := range srvs {
+		if lat := srv.Latency(); lat > 0 {
+			sum += lat
+			count++
+		}
+	}
+	if count == 0 {
+		return 0
+	}
+	return time.Duration(int64(sum) / count)
 }
 
 // String implements health.HealthMonitor.
@@ -351,11 +483,96 @@ func (lb *LoadBalancer) String() string {
 func (lb *LoadBalancer) availServers() []types.LoadBalancerServer {
 	avail := make([]types.LoadBalancerServer, 0, lb.pool.Size())
 	for _, srv := range lb.pool.Iter {
+		if srv == nil {
+			continue
+		}
 		if srv.Status().Good() {
 			avail = append(avail, srv)
 		}
 	}
 	return avail
+}
+
+type readDetectReader struct {
+	io.ReadCloser
+
+	read atomic.Bool
+}
+
+func (r *readDetectReader) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if n > 0 || (err != nil && !errors.Is(err, io.EOF)) {
+		r.read.Store(true)
+	}
+	return n, err
+}
+
+func isRetryableTransportError(err error, r *http.Request, bodyDetector *readDetectReader) bool {
+	if err == nil || r.Context().Err() != nil {
+		return false
+	}
+
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		if bodyDetector == nil || !bodyDetector.read.Load() || r.GetBody != nil {
+			return true
+		}
+		return false
+	}
+
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) {
+		if !isIdempotentMethod(r.Method) {
+			return false
+		}
+		if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 || r.GetBody != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+func isIdempotentMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace, http.MethodPut, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+func excludeServers(srvs types.LoadBalancerServers, excluded map[string]struct{}) types.LoadBalancerServers {
+	if len(srvs) == 0 {
+		return nil
+	}
+	out := make(types.LoadBalancerServers, 0, len(srvs))
+	for _, srv := range srvs {
+		if _, skip := excluded[srv.Key()]; !skip {
+			out = append(out, srv)
+		}
+	}
+	return out
+}
+
+func chooseFallbackServer(srvs types.LoadBalancerServers, preferLocal bool) types.LoadBalancerServer {
+	if len(srvs) == 0 {
+		return nil
+	}
+	sorted := make(types.LoadBalancerServers, len(srvs))
+	copy(sorted, srvs)
+	slices.SortFunc(sorted, func(a, b types.LoadBalancerServer) int {
+		if c := cmp.Compare(a.Priority(), b.Priority()); c != 0 {
+			return c
+		}
+		if preferLocal && a.IsLocal() != b.IsLocal() {
+			if a.IsLocal() {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.Key(), b.Key())
+	})
+	return sorted[0]
 }
 
 // isIdlewatcherRequest checks if this is an idlewatcher-related request

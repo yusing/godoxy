@@ -46,8 +46,25 @@ type (
 
 var ErrNegativeInterval = errors.New("negative interval")
 
+var maxErrorBackoff = 30 * time.Second
+
 var healthMonitorJitterDelay = func() time.Duration {
 	return time.Duration(rand.Intn(10)) * time.Second
+}
+
+func nextErrorBackoff(base time.Duration, failures int, capLimit time.Duration) time.Duration {
+	if failures <= 0 {
+		return base
+	}
+	capDelay := max(base, capLimit)
+	delay := base
+	for range failures {
+		if delay >= capDelay/2 {
+			return capDelay
+		}
+		delay *= 2
+	}
+	return min(delay, capDelay)
 }
 
 func (mon *monitor) init(u *url.URL, cfg health.HealthCheckConfig, healthCheckFunc HealthCheckFunc) {
@@ -96,6 +113,9 @@ func (mon *monitor) Start(parent task.Parent) error {
 		mon.service = displayName
 	}
 
+	jitterDelay := healthMonitorJitterDelay()
+	backoffCap := maxErrorBackoff
+
 	go func() {
 		logger := log.With().Str("name", mon.service).Logger()
 
@@ -116,7 +136,6 @@ func (mon *monitor) Start(parent task.Parent) error {
 		// add a random delay between 0 and 10 seconds to avoid thundering herd,
 		// but remain cancellation-aware so force-reloaded routes do not leave
 		// obsolete monitors sleeping for seconds after teardown.
-		jitterDelay := healthMonitorJitterDelay()
 		if jitterDelay > 0 {
 			select {
 			case <-mon.task.Context().Done():
@@ -125,26 +144,30 @@ func (mon *monitor) Start(parent task.Parent) error {
 			}
 		}
 
-		ticker := time.NewTicker(mon.config.Interval)
-		defer ticker.Stop()
+		nextDelay := mon.config.Interval
+		if failures > 0 {
+			nextDelay = nextErrorBackoff(mon.config.Interval, failures, backoffCap)
+		}
+		timer := time.NewTimer(nextDelay)
+		defer timer.Stop()
 
 		for {
 			select {
 			case <-mon.task.Context().Done():
 				return
-			case <-ticker.C:
+			case <-timer.C:
 				err := mon.checkUpdateHealth()
 				if err != nil {
-					logger.Err(err).Msg("healthchecker error")
 					failures++
+					retryIn := nextErrorBackoff(mon.config.Interval, failures, backoffCap)
+					logger.Err(err).Int("failures", failures).Dur("retry_in", retryIn).Msg("healthchecker error")
+					timer.Reset(retryIn)
 				} else {
-					failures = 0
-				}
-				if failures >= 5 {
-					mon.status.Store(health.StatusError)
-					mon.task.Finish(err)
-					logger.Error().Msg("healthchecker stopped after 5 trials")
-					return
+					if failures > 0 {
+						logger.Info().Int("after_failures", failures).Msg("healthchecker recovered")
+						failures = 0
+					}
+					timer.Reset(mon.config.Interval)
 				}
 			}
 		}
