@@ -22,6 +22,7 @@ type lowestLatency struct {
 
 	mu         sync.Mutex
 	ewma       map[string]float64
+	lastSeq    map[string]uint64
 	currentKey string
 	rrIndex    atomic.Uint64
 }
@@ -32,6 +33,7 @@ func (lb *LoadBalancer) newLowestLatency() impl {
 	return &lowestLatency{
 		LoadBalancer: lb,
 		ewma:         make(map[string]float64),
+		lastSeq:      make(map[string]uint64),
 	}
 }
 
@@ -41,6 +43,7 @@ func (ll *lowestLatency) OnRemoveServer(srv types.LoadBalancerServer) {
 	key := srv.Key()
 	ll.mu.Lock()
 	delete(ll.ewma, key)
+	delete(ll.lastSeq, key)
 	if ll.currentKey == key {
 		ll.currentKey = ""
 	}
@@ -86,12 +89,29 @@ func (ll *lowestLatency) ChooseServer(srvs types.LoadBalancerServers, _ *http.Re
 		for _, srv := range measured {
 			key := srv.Key()
 			sample := float64(srv.Latency())
-			prev, ok := ll.ewma[key]
-			val := sample
-			if ok {
-				val = latencyEWMAAlpha*sample + (1-latencyEWMAAlpha)*prev
+			var seq uint64
+			if ls, ok := srv.(latencySampler); ok {
+				lat, s := ls.LatencySample()
+				if lat > 0 {
+					sample = float64(lat)
+				}
+				seq = s
 			}
-			ll.ewma[key] = val
+			prev, ok := ll.ewma[key]
+			val := prev
+			if !ok {
+				val = sample
+				ll.ewma[key] = val
+				if seq > 0 {
+					ll.lastSeq[key] = seq
+				}
+			} else if seq == 0 || ll.lastSeq[key] != seq {
+				val = latencyEWMAAlpha*sample + (1-latencyEWMAAlpha)*prev
+				ll.ewma[key] = val
+				if seq > 0 {
+					ll.lastSeq[key] = seq
+				}
+			}
 
 			if best == nil || val < bestLat {
 				best = srv

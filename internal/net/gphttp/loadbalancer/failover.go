@@ -57,8 +57,17 @@ func (f *failover) EligibleServers(srvs types.LoadBalancerServers) types.LoadBal
 	}
 
 	tierSet := make(map[int]struct{}, len(srvs))
+	tierHealthySince := make(map[int]time.Time, len(srvs))
 	for _, srv := range srvs {
-		tierSet[srv.Priority()] = struct{}{}
+		p := srv.Priority()
+		tierSet[p] = struct{}{}
+		if hsp, ok := srv.(healthySinceProvider); ok {
+			if hs := hsp.HealthySince(); !hs.IsZero() {
+				if prev, exists := tierHealthySince[p]; !exists || hs.Before(prev) {
+					tierHealthySince[p] = hs
+				}
+			}
+		}
 	}
 	presentTiers := make([]int, 0, len(tierSet))
 	for p := range tierSet {
@@ -81,7 +90,9 @@ func (f *failover) EligibleServers(srvs types.LoadBalancerServers) types.LoadBal
 		}
 	}
 	for _, p := range presentTiers {
-		if _, ok := f.healthySince[p]; !ok {
+		if hs, ok := tierHealthySince[p]; ok {
+			f.healthySince[p] = hs
+		} else if _, ok := f.healthySince[p]; !ok {
 			f.healthySince[p] = now
 		}
 	}

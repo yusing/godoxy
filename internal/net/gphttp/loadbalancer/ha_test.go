@@ -30,9 +30,11 @@ import (
 
 type mutableHealth struct {
 	health.HealthMonitor
-	mu      sync.RWMutex
-	status  health.HealthStatus
-	latency time.Duration
+	mu           sync.RWMutex
+	status       health.HealthStatus
+	latency      time.Duration
+	healthySince time.Time
+	probeSeq     uint64
 }
 
 func newMutableHealth(status health.HealthStatus, latency time.Duration) *mutableHealth {
@@ -61,6 +63,31 @@ func (m *mutableHealth) SetLatency(d time.Duration) {
 	m.mu.Lock()
 	m.latency = d
 	m.mu.Unlock()
+}
+
+func (m *mutableHealth) SetHealthySince(ts time.Time) {
+	m.mu.Lock()
+	m.healthySince = ts
+	m.mu.Unlock()
+}
+
+func (m *mutableHealth) HealthySince() time.Time {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.healthySince
+}
+
+func (m *mutableHealth) SetLatencySample(d time.Duration, seq uint64) {
+	m.mu.Lock()
+	m.latency = d
+	m.probeSeq = seq
+	m.mu.Unlock()
+}
+
+func (m *mutableHealth) LatencySample() (time.Duration, uint64) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.latency, m.probeSeq
 }
 
 type wakeHandler struct {
@@ -620,5 +647,177 @@ func TestFailoverAndLowestLatencyConcurrentRace(t *testing.T) {
 			})
 			wg.Wait()
 		})
+	}
+}
+
+type errRoundTripper struct{ err error }
+
+func (e errRoundTripper) RoundTrip(*http.Request) (*http.Response, error) { return nil, e.err }
+
+func TestRetrySuppressesBufferedRuleFlushAndIsolatesRequestMutations(t *testing.T) {
+	t.Parallel()
+
+	refusedErr := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	var backupSawPath string
+	var backupSawHeader string
+
+	// Primary simulates a route with request-rewriting middleware and a deferred
+	// response-phase rule flush that would otherwise commit HTTP 200 on return.
+	primaryHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = "/api" + r.URL.Path
+		r.Header.Set("X-Rewritten", "primary")
+		defer func() {
+			w.Header().Set("X-Primary-Rule", "leaked")
+			w.WriteHeader(http.StatusOK)
+		}()
+		rp := reverseproxy.NewReverseProxy("primary", &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, errRoundTripper{err: refusedErr})
+		rp.ServeHTTP(w, r)
+	})
+	backupHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = "/api" + r.URL.Path
+		backupSawPath = r.URL.Path
+		backupSawHeader = r.Header.Get("X-Rewritten")
+		w.Header().Set("Location", "/redirected")
+		w.WriteHeader(http.StatusFound)
+	})
+
+	retryTrue := true
+	lb := New(&lbconfig.Config{
+		Link:           "retry-isolation",
+		Mode:           lbconfig.ModeFailover,
+		RetryOnConnect: &retryTrue,
+	})
+	u1 := nettypes.NewURL(&url.URL{Scheme: "http", Host: "10.0.0.1:8080"})
+	u2 := nettypes.NewURL(&url.URL{Scheme: "http", Host: "10.0.0.2:8080"})
+	lb.AddServer(NewServer("primary", "", u1, 1, 0, primaryHandler, newMutableHealth(health.StatusHealthy, 10*time.Millisecond)))
+	lb.AddServer(NewServer("backup", "", u2, 1, 1, backupHandler, newMutableHealth(health.StatusHealthy, 10*time.Millisecond)))
+
+	req := httptest.NewRequest(http.MethodGet, "/items", nil)
+	rec := httptest.NewRecorder()
+	lb.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.Equal(t, "/redirected", rec.Header().Get("Location"))
+	require.Empty(t, rec.Header().Get("X-Primary-Rule"))
+	require.Equal(t, "/api/items", backupSawPath)
+	require.Empty(t, backupSawHeader)
+}
+
+func TestFailoverRespectsHealthySinceTransitionsBetweenRequests(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	lb := New(&lbconfig.Config{
+		Link:          "failover-transition",
+		Mode:          lbconfig.ModeFailover,
+		FailbackDelay: 30 * time.Second,
+	})
+	f := lb.impl.(*failover)
+	f.now = func() time.Time { return now }
+
+	hPrimary := newMutableHealth(health.StatusUnhealthy, 10*time.Millisecond)
+	hBackup := newMutableHealth(health.StatusHealthy, 20*time.Millisecond)
+	hBackup.SetHealthySince(now.Add(-time.Minute))
+
+	lb.AddServer(newEchoServer("primary", "", 0, hPrimary))
+	lb.AddServer(newEchoServer("backup", "", 1, hBackup))
+
+	// Initial request activates backup while primary is down.
+	rec := httptest.NewRecorder()
+	lb.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, "backup", rec.Body.String())
+
+	// Primary recovers at 12:00:00, then fails at 12:00:10 and recovers again at 12:00:35
+	// with no intervening request after the first observation.
+	hPrimary.SetStatus(health.StatusHealthy)
+	hPrimary.SetHealthySince(now)
+	rec = httptest.NewRecorder()
+	lb.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, "backup", rec.Body.String())
+
+	// Health monitor updates HealthySince to 12:00:35 after an outage between requests.
+	hPrimary.SetHealthySince(now.Add(35 * time.Second))
+	now = now.Add(36 * time.Second)
+	rec = httptest.NewRecorder()
+	lb.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, "backup", rec.Body.String(), "should not fail back only 1s after latest recovery")
+
+	// Once 30s have elapsed since 12:00:35 (at 12:01:05), fail back to primary.
+	now = now.Add(29 * time.Second)
+	rec = httptest.NewRecorder()
+	lb.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, "primary", rec.Body.String())
+}
+
+func TestMemberConfigReloadRecomputesGroupSettings(t *testing.T) {
+	t.Parallel()
+
+	retryTrue := true
+	retryFalse := false
+
+	cfgPrimary := &lbconfig.Config{
+		Link:           "reload-group",
+		Mode:           lbconfig.ModeFailover,
+		RetryOnConnect: &retryTrue,
+		FailbackDelay:  30 * time.Second,
+	}
+	cfgStandby := &lbconfig.Config{
+		Link: "reload-group",
+		Mode: lbconfig.ModeFailover,
+	}
+
+	lb := New(cfgPrimary)
+	sPrimary1 := newEchoServer("primary", "", 0, newMutableHealth(health.StatusHealthy, 10*time.Millisecond))
+	sStandby := newEchoServer("standby", "", 1, newMutableHealth(health.StatusHealthy, 10*time.Millisecond))
+	lb.AddServerWithConfig(sPrimary1, cfgPrimary)
+	lb.AddServerWithConfig(sStandby, cfgStandby)
+
+	require.True(t, lb.RetryOnConnectEnabled())
+	require.Equal(t, 30*time.Second, lb.FailbackDelay)
+
+	// Reload primary route with retry_on_connect: false and failback_delay: 5s while standby remains.
+	cfgPrimaryUpdated := &lbconfig.Config{
+		Link:           "reload-group",
+		Mode:           lbconfig.ModeFailover,
+		RetryOnConnect: &retryFalse,
+		FailbackDelay:  5 * time.Second,
+	}
+	lb.RemoveServer(sPrimary1)
+	sPrimary2 := newEchoServer("primary", "", 0, newMutableHealth(health.StatusHealthy, 10*time.Millisecond))
+	lb.AddServerWithConfig(sPrimary2, cfgPrimaryUpdated)
+
+	require.False(t, lb.RetryOnConnectEnabled())
+	require.Equal(t, 5*time.Second, lb.FailbackDelay)
+}
+
+func TestLowestLatencyDeduplicatesProbeSequenceAcrossRequestBurst(t *testing.T) {
+	t.Parallel()
+
+	lb := New(&lbconfig.Config{
+		Link: "ll-burst",
+		Mode: lbconfig.ModeLowestLatency,
+	})
+	h1 := newMutableHealth(health.StatusHealthy, 20*time.Millisecond)
+	h2 := newMutableHealth(health.StatusHealthy, 40*time.Millisecond)
+	h1.SetLatencySample(20*time.Millisecond, 1)
+	h2.SetLatencySample(40*time.Millisecond, 1)
+
+	s1 := newEchoServer("s1", "", 0, h1)
+	s2 := newEchoServer("s2", "", 0, h2)
+	lb.AddServer(s1)
+	lb.AddServer(s2)
+
+	// Initial selection picks s1 (20ms vs 40ms).
+	rec := httptest.NewRecorder()
+	lb.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, "s1", rec.Body.String())
+
+	// One bad probe on s1 (60ms, seq=2) moves EWMA to 0.3*60 + 0.7*20 = 32ms (< 40ms).
+	// A burst of 10 requests before the next probe must not re-apply the same sample.
+	h1.SetLatencySample(60*time.Millisecond, 2)
+	for range 10 {
+		rec = httptest.NewRecorder()
+		lb.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		require.Equal(t, "s1", rec.Body.String())
 	}
 }

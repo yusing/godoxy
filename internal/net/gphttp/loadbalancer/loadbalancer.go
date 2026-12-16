@@ -50,6 +50,8 @@ type (
 		pool   *pool.Pool[types.LoadBalancerServer]
 		poolMu sync.Mutex
 
+		memberConfigs map[string]lbconfig.Config
+
 		sumWeight int
 		startTime time.Time
 
@@ -66,9 +68,10 @@ func New(cfg *lbconfig.Config) *LoadBalancer {
 	initial := *cfg
 	initial.Mode = lbconfig.ModeUnset
 	lb := &LoadBalancer{
-		Config: &initial,
-		pool:   pool.New[types.LoadBalancerServer]("loadbalancer."+cfg.Link, "loadbalancers"),
-		l:      log.With().Str("name", cfg.Link).Logger(),
+		Config:        &initial,
+		pool:          pool.New[types.LoadBalancerServer]("loadbalancer."+cfg.Link, "loadbalancers"),
+		memberConfigs: make(map[string]lbconfig.Config),
+		l:             log.With().Str("name", cfg.Link).Logger(),
 	}
 	lb.UpdateConfigIfNeeded(cfg)
 	return lb
@@ -165,6 +168,10 @@ func (lb *LoadBalancer) UpdateConfigIfNeeded(cfg *lbconfig.Config) {
 }
 
 func (lb *LoadBalancer) AddServer(srv types.LoadBalancerServer) {
+	lb.AddServerWithConfig(srv, nil)
+}
+
+func (lb *LoadBalancer) AddServerWithConfig(srv types.LoadBalancerServer, cfg *lbconfig.Config) {
 	lb.poolMu.Lock()
 	defer lb.poolMu.Unlock()
 
@@ -175,6 +182,15 @@ func (lb *LoadBalancer) AddServer(srv types.LoadBalancerServer) {
 	}
 	lb.pool.Add(srv)
 	lb.sumWeight += srv.Weight()
+	if cfg != nil {
+		cp := *cfg
+		if cfg.RetryOnConnect != nil {
+			v := *cfg.RetryOnConnect
+			cp.RetryOnConnect = &v
+		}
+		lb.memberConfigs[srv.Key()] = cp
+		lb.recomputeMemberConfigsLocked()
+	}
 
 	lb.rebalance()
 	lb.impl.OnAddServer(srv)
@@ -189,6 +205,10 @@ func (lb *LoadBalancer) RemoveServer(srv types.LoadBalancerServer) {
 	}
 
 	lb.pool.Del(srv)
+	if _, ok := lb.memberConfigs[srv.Key()]; ok {
+		delete(lb.memberConfigs, srv.Key())
+		lb.recomputeMemberConfigsLocked()
+	}
 
 	lb.sumWeight -= srv.Weight()
 	remaining := lb.rebalance()
@@ -203,6 +223,39 @@ func (lb *LoadBalancer) RemoveServer(srv types.LoadBalancerServer) {
 		lb.task.Finish("no server left")
 		return
 	}
+}
+
+func (lb *LoadBalancer) recomputeMemberConfigsLocked() {
+	if len(lb.memberConfigs) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(lb.memberConfigs))
+	for k := range lb.memberConfigs {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	var (
+		preferLocal    bool
+		retryOnConnect *bool
+		failbackDelay  time.Duration
+	)
+	for _, k := range keys {
+		cfg := lb.memberConfigs[k]
+		if cfg.PreferLocal {
+			preferLocal = true
+		}
+		if retryOnConnect == nil && cfg.RetryOnConnect != nil {
+			v := *cfg.RetryOnConnect
+			retryOnConnect = &v
+		}
+		if failbackDelay == 0 && cfg.FailbackDelay > 0 {
+			failbackDelay = cfg.FailbackDelay
+		}
+	}
+	lb.PreferLocal = preferLocal
+	lb.RetryOnConnect = retryOnConnect
+	lb.FailbackDelay = failbackDelay
 }
 
 func (lb *LoadBalancer) rebalance() (poolSize int) {
@@ -262,6 +315,9 @@ func (lb *LoadBalancer) rebalance() (poolSize int) {
 func (lb *LoadBalancer) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	allAvail := lb.availServers()
 	if len(allAvail) == 0 {
+		if tf, ok := lb.impl.(tierFilter); ok {
+			tf.EligibleServers(nil)
+		}
 		http.Error(rw, "Service unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -350,10 +406,19 @@ func (lb *LoadBalancer) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		isFinal := attempt == maxAttempts-1 || (len(nextRemainingTier) == 0 && len(nextRemainingAll) == 0)
 
 		attemptReq := r
+		if maxAttempts > 1 {
+			attemptReq = r.Clone(r.Context())
+			attemptReq.Body = r.Body
+		}
+		attemptRW := rw
+		var retryRW *retryResponseWriter
 		shouldRetry := false
 		if !isFinal {
-			attemptReq = r.WithContext(reverseproxy.WithOnTransportError(r.Context(), func(err error) bool {
+			retryRW = newRetryResponseWriter(rw)
+			attemptRW = retryRW
+			attemptReq = attemptReq.WithContext(reverseproxy.WithOnTransportError(attemptReq.Context(), func(err error) bool {
 				if isRetryableTransportError(err, r, bodyDetector) {
+					retryRW.suppressed.Store(true)
 					shouldRetry = true
 					return true
 				}
@@ -362,9 +427,9 @@ func (lb *LoadBalancer) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 
 		if wrapper, ok := lb.impl.(serverServeWrapper); ok {
-			wrapper.ServeServer(selectedServer, rw, attemptReq)
+			wrapper.ServeServer(selectedServer, attemptRW, attemptReq)
 		} else {
-			selectedServer.ServeHTTP(rw, attemptReq)
+			selectedServer.ServeHTTP(attemptRW, attemptReq)
 		}
 
 		if !shouldRetry {
@@ -530,6 +595,70 @@ func isRetryableTransportError(err error, r *http.Request, bodyDetector *readDet
 	}
 
 	return false
+}
+
+type retryResponseWriter struct {
+	inner      http.ResponseWriter
+	header     http.Header
+	suppressed atomic.Bool
+	committed  bool
+}
+
+func newRetryResponseWriter(inner http.ResponseWriter) *retryResponseWriter {
+	return &retryResponseWriter{
+		inner:  inner,
+		header: make(http.Header),
+	}
+}
+
+func (w *retryResponseWriter) Header() http.Header {
+	if w.committed {
+		return w.inner.Header()
+	}
+	return w.header
+}
+
+func (w *retryResponseWriter) commitHeaders() {
+	if w.committed {
+		return
+	}
+	dst := w.inner.Header()
+	for k, vals := range w.header {
+		for _, v := range vals {
+			dst.Add(k, v)
+		}
+	}
+	w.committed = true
+}
+
+func (w *retryResponseWriter) WriteHeader(code int) {
+	if w.suppressed.Load() {
+		return
+	}
+	w.commitHeaders()
+	w.inner.WriteHeader(code)
+}
+
+func (w *retryResponseWriter) Write(p []byte) (int, error) {
+	if w.suppressed.Load() {
+		return len(p), nil
+	}
+	w.commitHeaders()
+	return w.inner.Write(p)
+}
+
+func (w *retryResponseWriter) Flush() {
+	if w.suppressed.Load() {
+		return
+	}
+	w.commitHeaders()
+	if f, ok := w.inner.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *retryResponseWriter) Unwrap() http.ResponseWriter {
+	return w.inner
 }
 
 func isIdempotentMethod(method string) bool {

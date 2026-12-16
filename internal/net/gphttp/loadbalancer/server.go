@@ -11,6 +11,15 @@ import (
 	"github.com/yusing/godoxy/internal/types"
 )
 
+type (
+	healthySinceProvider interface {
+		HealthySince() time.Time
+	}
+	latencySampler interface {
+		LatencySample() (time.Duration, uint64)
+	}
+)
+
 type server struct {
 	name      string
 	agentAddr string
@@ -82,6 +91,20 @@ func (srv *server) Latency() time.Duration {
 		return 0
 	}
 	return srv.HealthMonitor.Latency()
+}
+
+func (srv *server) HealthySince() time.Time {
+	if hsp, ok := srv.HealthMonitor.(healthySinceProvider); ok {
+		return hsp.HealthySince()
+	}
+	return time.Time{}
+}
+
+func (srv *server) LatencySample() (time.Duration, uint64) {
+	if ls, ok := srv.HealthMonitor.(latencySampler); ok {
+		return ls.LatencySample()
+	}
+	return srv.Latency(), 0
 }
 
 func (srv *server) String() string {

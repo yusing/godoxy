@@ -39,6 +39,8 @@ type (
 		notifyFunc           notif.NotifyFunc
 		numConsecFailures    atomic.Int64
 		downNotificationSent atomic.Bool
+		healthySince         atomic.Int64
+		probeSeq             atomic.Uint64
 
 		task *task.Task
 	}
@@ -225,6 +227,24 @@ func (mon *monitor) Latency() time.Duration {
 	return res.Latency
 }
 
+// HealthySince returns the timestamp when the monitor last transitioned to
+// healthy, or the zero time when it is not currently healthy.
+func (mon *monitor) HealthySince() time.Time {
+	ns := mon.healthySince.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
+}
+
+// LatencySample returns the most recent probe latency along with a monotonic
+// probe sequence number so callers can deduplicate repeated reads between probes.
+func (mon *monitor) LatencySample() (time.Duration, uint64) {
+	seq := mon.probeSeq.Load()
+	res := mon.lastResult.Load()
+	return res.Latency, seq
+}
+
 // Detail implements HealthMonitor.
 func (mon *monitor) Detail() string {
 	res := mon.lastResult.Load()
@@ -267,13 +287,19 @@ func (mon *monitor) checkUpdateHealth() error {
 	case err != nil:
 		result = health.HealthCheckResult{Healthy: false, Detail: err.Error()}
 		lastStatus = mon.status.Swap(health.StatusError)
+		mon.healthySince.Store(0)
 	case result.Healthy:
 		lastStatus = mon.status.Swap(health.StatusHealthy)
+		if lastStatus != health.StatusHealthy {
+			mon.healthySince.Store(mon.now().UnixNano())
+		}
 		UpdateLastSeen(mon.service)
 	default:
 		lastStatus = mon.status.Swap(health.StatusUnhealthy)
+		mon.healthySince.Store(0)
 	}
 	mon.lastResult.Store(result)
+	mon.probeSeq.Add(1)
 
 	if result.Healthy {
 		if lastStatus != health.StatusHealthy {
