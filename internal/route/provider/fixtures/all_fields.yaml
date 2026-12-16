@@ -34,8 +34,12 @@ example: # matching `example.y.z`
     retries: -1 # -1: immediate fail, 0: use default, >0: retry count
   load_balance:
     link: app # link to another route alias
-    mode: roundrobin # roundrobin, leastconn, iphash
+    mode: roundrobin # roundrobin, leastconn, iphash, failover, lowestlatency
     weight: 1
+    priority: 0
+    prefer_local: false
+    retry_on_connect: true
+    failback_delay: 30s
     sticky: false
     sticky_max_age: 1h
     options:

@@ -70,7 +70,7 @@ func TestIPHashUsesHealthyPeer(t *testing.T) {
 				h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					_, _ = w.Write([]byte(name))
 				})
-				lb.AddServer(NewServer(name, "", &nettypes.URL{Host: name}, 0, h, monitor))
+				lb.AddServer(NewServer(name, "", &nettypes.URL{Host: name}, 0, 0, h, monitor))
 			}
 
 			for i := 1; i <= 16; i++ {

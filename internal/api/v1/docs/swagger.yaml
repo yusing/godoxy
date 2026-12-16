@@ -736,6 +736,8 @@ definitions:
     type: object
   LoadBalancerConfig:
     properties:
+      failback_delay:
+        type: integer
       link:
         type: string
       mode:
@@ -743,6 +745,12 @@ definitions:
       options:
         additionalProperties: {}
         type: object
+      prefer_local:
+        type: boolean
+      priority:
+        type: integer
+      retry_on_connect:
+        type: boolean
       sticky:
         type: boolean
       sticky_max_age:
@@ -756,12 +764,16 @@ definitions:
     - roundrobin
     - leastconn
     - iphash
+    - failover
+    - lowestlatency
     type: string
     x-enum-varnames:
     - ModeUnset
     - ModeRoundRobin
     - ModeLeastConn
     - ModeIPHash
+    - ModeFailover
+    - ModeLowestLatency
   LogFilter-CIDR:
     properties:
       negative:
@@ -2815,7 +2827,7 @@ paths:
       - application/json
       description: Get favicon
       parameters:
-      - description: URL of the route
+      - description: Catalog reference or configured absolute icon URL
         in: query
         name: url
         type: string
