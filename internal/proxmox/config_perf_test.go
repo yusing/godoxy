@@ -100,6 +100,33 @@ func TestUpdateResourcesReusesFreshCachedIPs(t *testing.T) {
 	require.Equal(t, []string{"10.0.0.8"}, []string{resource.IPs[0].String()})
 }
 
+func TestUpdateResourcesNegativeMemory(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if calls.Add(1) == 1 {
+			fmt.Fprint(w, `{"data":[
+				{"id":"qemu/101","mem":-44707840,"maxmem":8192},
+				{"id":"qemu/102","mem":4096}
+			]}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"qemu/102","mem":"invalid"}]}`)
+	}))
+	defer srv.Close()
+	client := NewClient(srv.URL, goproxmox.WithHTTPClient(srv.Client()))
+	client.Cluster = (&goproxmox.Cluster{}).New(client.Client)
+	require.NoError(t, client.UpdateResources(t.Context()))
+	first, err := client.GetResource("qemu", 101)
+	require.NoError(t, err)
+	require.Zero(t, first.Mem)
+	require.EqualValues(t, 8192, first.MaxMem)
+	require.Error(t, client.UpdateResources(t.Context()))
+	second, err := client.GetResource("qemu", 102)
+	require.NoError(t, err)
+	require.EqualValues(t, 4096, second.Mem)
+}
+
 func TestUpdateResourcesRefreshesIPsWhenStatusChanges(t *testing.T) {
 	var resourcesCalls atomic.Int32
 	var configCalls atomic.Int32

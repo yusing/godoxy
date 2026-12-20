@@ -86,12 +86,38 @@ func (c *Client) UpdateClusterInfo(ctx context.Context) (err error) {
 	return nil
 }
 
+// Proxmox can transiently report negative memory usage. Keep the unsigned
+// range for valid readings and clamp negative byte counts at the API boundary.
+type resourceMemory uint64
+
+func (m *resourceMemory) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
+	if data[0] == '-' {
+		if _, err := strconv.ParseInt(string(data), 10, 64); err != nil {
+			return err
+		}
+		*m = 0
+		return nil
+	}
+	n, err := strconv.ParseUint(string(data), 10, 64)
+	if err != nil {
+		return err
+	}
+	*m = resourceMemory(n)
+	return nil
+}
+
 func (c *Client) UpdateResources(ctx context.Context) error {
 	if c.Cluster == nil {
 		return errors.New("cluster not initialized, call UpdateClusterInfo first")
 	}
-	resourcesSlice, err := c.Cluster.Resources(ctx, "vm")
-	if err != nil {
+	var resourcesSlice []struct {
+		proxmox.ClusterResource
+		Memory resourceMemory `json:"mem"`
+	}
+	if err := c.Client.Get(ctx, "/cluster/resources?type=vm", &resourcesSlice); err != nil {
 		return err
 	}
 	c.resourcesMu.RLock()
@@ -103,7 +129,9 @@ func (c *Client) UpdateResources(ctx context.Context) error {
 
 	now := time.Now()
 	vmResources := make([]*VMResource, len(resourcesSlice))
-	for i, resource := range resourcesSlice {
+	for i := range resourcesSlice {
+		resource := &resourcesSlice[i].ClusterResource
+		resource.Mem = uint64(resourcesSlice[i].Memory)
 		oldResource := oldResources[resource.ID]
 		var ips []net.IP
 		var fetchedAt time.Time
@@ -121,8 +149,8 @@ func (c *Client) UpdateResources(ctx context.Context) error {
 	lookupErrs := gperr.NewGroup("failed to refresh proxmox resource IPs")
 	limit := min(runtime.GOMAXPROCS(0), maxConcurrentResourceLookups)
 	workers.SetLimit(limit)
-	for i, resource := range resourcesSlice {
-		vmResource := vmResources[i]
+	for _, vmResource := range vmResources {
+		resource := vmResource.ClusterResource
 		oldResource := oldResources[resource.ID]
 		workers.Go(func() error {
 			vmid, ok := strings.CutPrefix(resource.ID, "lxc/")
@@ -159,8 +187,8 @@ func (c *Client) UpdateResources(ctx context.Context) error {
 	_ = workers.Wait()
 	c.resourcesMu.Lock()
 	clear(c.resources)
-	for i, resource := range resourcesSlice {
-		c.resources[resource.ID] = vmResources[i]
+	for _, resource := range vmResources {
+		c.resources[resource.ID] = resource
 	}
 	c.resourcesMu.Unlock()
 	return lookupErrs.Wait().Error()

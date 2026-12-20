@@ -169,6 +169,7 @@ func NewClient(baseUrl string, opts ...proxmox.Option) *Client
 func (c *Client) UpdateClusterInfo(ctx context.Context) error
 
 // UpdateResources fetches VM resources and their IP addresses.
+// Negative memory readings are clamped to zero for the affected guest.
 func (c *Client) UpdateResources(ctx context.Context) error
 
 // GetResource gets a resource by kind and id.
