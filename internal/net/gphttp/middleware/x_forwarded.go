@@ -30,15 +30,10 @@ func (setXForwarded) before(w http.ResponseWriter, r *http.Request) (proceed boo
 
 // before implements RequestModifier.
 func (hideXForwarded) before(w http.ResponseWriter, r *http.Request) (proceed bool) {
-	toDelete := make([]string, 0, len(r.Header))
-	for k := range r.Header {
-		if strings.HasPrefix(k, "X-Forwarded-") {
-			toDelete = append(toDelete, k)
+	for key := range r.Header {
+		if strings.HasPrefix(foldHeaderName(key), "x-forwarded-") {
+			delete(r.Header, key)
 		}
-	}
-
-	for _, k := range toDelete {
-		r.Header.Del(k)
 	}
 
 	return true

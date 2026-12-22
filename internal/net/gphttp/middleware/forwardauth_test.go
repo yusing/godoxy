@@ -11,6 +11,27 @@ import (
 	"github.com/yusing/godoxy/internal/routing"
 )
 
+// CGI environment mappings retain digits and map each punctuation byte to
+// one separator, including consecutive punctuation; they do not collapse it.
+func TestCGIPolicyHeaderNames(t *testing.T) {
+	for _, sep := range "!#$%&'*+-.^_`|~" {
+		assert.Equal(t, "sample-2-name", foldHeaderName("Sample"+string(sep)+"2-Name"))
+	}
+	assert.Equal(t, "sample--2", foldHeaderName("SAMPLE_.2"))
+
+	m := forwardAuthMiddleware{ForwardAuthMiddlewareOpts: ForwardAuthMiddlewareOpts{
+		AuthResponseHeaders: []string{"Sample-Label"},
+	}}
+	h := http.Header{"Sample.Label": {"blue"}, "Sample.Notes": {"green"}}
+	m.stripClientIdentity(h)
+	assert.Equal(t, http.Header{"Sample.Notes": {"green"}}, h)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header = http.Header{"X.Forwarded.Label": {"blue"}, "Sample.Notes": {"green"}}
+	assert.True(t, (hideXForwarded{}).before(httptest.NewRecorder(), req))
+	assert.Equal(t, http.Header{"Sample.Notes": {"green"}}, req.Header)
+}
+
 type forwardAuthTestEntrypoint struct {
 	routing.Entrypoint
 	route routing.HTTPRoute

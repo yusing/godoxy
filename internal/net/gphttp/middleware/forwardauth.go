@@ -48,8 +48,20 @@ func (m *forwardAuthMiddleware) setup() {
 	}
 }
 
+// foldHeaderName compares policy keys as CGI environment keys: ASCII letters
+// are case-insensitive, and every non-alphanumeric byte becomes a separator.
+// Only policy comparisons use this representation; ordinary headers keep their names.
 func foldHeaderName(key string) string {
-	return strings.ToLower(strings.ReplaceAll(key, "_", "-"))
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			return r + ('a' - 'A')
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			return r
+		default:
+			return '-'
+		}
+	}, key)
 }
 
 // Only the auth response can supply identity, even when authentication is bypassed.
