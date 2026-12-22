@@ -54,7 +54,7 @@ COPY webui/package.json webui/bun.lock ./
 RUN bun install --frozen-lockfile
 
 # Stage 5: webui schema generation
-FROM frontend-base AS webui-schema
+FROM webui-deps AS webui-schema
 
 WORKDIR /src
 
@@ -64,7 +64,8 @@ COPY webui/src/lib/api.ts ./src/lib/api.ts
 COPY webui/.shadowtree.toml ./.shadowtree.toml
 COPY webui/tsconfig.schema.json ./tsconfig.schema.json
 
-RUN --mount=type=cache,target=/root/.bun shadowtree gen-schema
+# Only the lockfile-installed generator may run. Bound compiler shutdown on error.
+RUN --network=none timeout -k 5 180 shadowtree gen-schema
 
 # Stage 6: webui build
 FROM frontend-base AS webui-build
