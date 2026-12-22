@@ -115,7 +115,7 @@ func TestBuildEntrypointRouteOverlayKeepsNonBypassRouteMiddlewareActive(t *testi
 }
 
 func TestQualifyBypassWithRoutePreservesCompositeRuleSemantics(t *testing.T) {
-	var composite rules.RuleOn
+	var composite rules.BypassRule
 	require.NoError(t, composite.Parse("path /health | path /status"))
 
 	qualified, err := qualifyBypassWithRoute("test-route", Bypass{composite})

@@ -111,7 +111,7 @@ func newOIDCCheckBypass(tb testing.TB, rawRules ...string) *checkBypass {
 	modReq := &oidcMiddleware{}
 	bypass := make(Bypass, 0, len(rawRules))
 	for _, raw := range rawRules {
-		var on rules.RuleOn
+		var on rules.BypassRule
 		require.NoError(tb, on.Parse(raw))
 		bypass = append(bypass, on)
 	}

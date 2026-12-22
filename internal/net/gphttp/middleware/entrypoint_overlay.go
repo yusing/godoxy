@@ -259,7 +259,7 @@ func parseBypassValue(raw any) (Bypass, bool, error) {
 func qualifyBypassWithRoute(routeName string, bypass Bypass) (Bypass, error) {
 	qualified := make(Bypass, len(bypass))
 	for i, rule := range bypass {
-		var routeQualified rules.RuleOn
+		var routeQualified rules.BypassRule
 		if err := routeQualified.Parse(fmt.Sprintf("route %s & %s", routeName, rule.String())); err != nil {
 			return nil, err
 		}

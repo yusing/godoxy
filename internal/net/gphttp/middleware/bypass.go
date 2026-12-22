@@ -8,7 +8,7 @@ import (
 	httputils "github.com/yusing/goutils/http"
 )
 
-type Bypass []rules.RuleOn
+type Bypass []rules.BypassRule
 
 type (
 	checkReqFunc  func(r *http.Request) bool

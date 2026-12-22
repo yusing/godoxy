@@ -92,6 +92,9 @@ func TestBypassPath(t *testing.T) {
 	}{
 		{"bypass", "/test/123", true},
 		{"bypass2", "/test/123/456", true},
+		{"path_parameters_require_middleware", "/test/catalog;lang=en", false},
+		{"path_separator_requires_middleware", "/test/catalog%5Citems", false},
+		{"query_parameter_is_not_a_path", "/test/catalog?lang=en;v=1", true},
 		{"bypass3", "/api", true},
 		{"no_bypass", "/test1/123/456", false},
 		{"no_bypass2", "/api/123", false},
@@ -142,6 +145,9 @@ func TestReverseProxyBypass(t *testing.T) {
 	}{
 		{"bypass", "/test/123", true},
 		{"bypass2", "/test/123/456", true},
+		{"path_parameters_require_middleware", "/test/catalog;lang=en", false},
+		{"path_separator_requires_middleware", "/test/catalog%5Citems", false},
+		{"query_parameter_is_not_a_path", "/test/catalog?lang=en;v=1", true},
 		{"bypass3", "/api", true},
 		{"no_bypass", "/test1/123/456", false},
 		{"no_bypass2", "/api/123", false},

@@ -326,3 +326,26 @@ func TestRuleOnParse_MultilineOrContinuation(t *testing.T) {
 	expect.Equal(t, on.Check(w, reqBCD), true)
 	expect.Equal(t, on.Check(w, reqXYZ), false)
 }
+
+func TestPathExemptionsWithMatrixParameters(t *testing.T) {
+	req := &http.Request{Method: http.MethodGet, URL: &url.URL{Path: "/catalog/item;lang=en"}}
+	for _, tc := range []struct {
+		expr string
+		want bool
+	}{
+		{"path glob(/catalog/*)", false},
+		{"!path /other", false},
+		{"path !/other", false},
+		{"method GET & path glob(/catalog/*)", false},
+		{"path glob(/catalog/*) | method GET", true},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			var rule BypassRule
+			expect.NoError(t, rule.Parse(tc.expr))
+			expect.Equal(t, rule.Check(nil, req), tc.want)
+		})
+	}
+	var ordinary RuleOn
+	expect.NoError(t, ordinary.Parse("path glob(/catalog/*)"))
+	expect.True(t, ordinary.Check(nil, req))
+}

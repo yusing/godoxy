@@ -18,6 +18,14 @@ type RuleOn struct {
 	phase   PhaseFlag
 }
 
+// BypassRule is a condition that can exempt a request from middleware.
+type BypassRule struct{ RuleOn }
+
+// Parse compiles path conditions with the stricter exemption policy.
+func (on *BypassRule) Parse(v string) error {
+	return on.parse(v, true)
+}
+
 // UsesClientIP reports whether a parsed matcher reads the remote client IP.
 func (on *RuleOn) UsesClientIP() bool {
 	return checkerUsesClientIP(on.checker)
@@ -704,6 +712,10 @@ func forEachPipePart(s string, fn func(part string)) {
 
 // Parse implements strutils.Parser.
 func (on *RuleOn) Parse(v string) error {
+	return on.parse(v, false)
+}
+
+func (on *RuleOn) parse(v string, bypass bool) error {
 	on.raw = v
 
 	ruleCount := 0
@@ -716,7 +728,7 @@ func (on *RuleOn) Parse(v string) error {
 	i := 0
 	forEachAndPart(v, func(rule string) {
 		i++
-		parsed, phase, err := parseOn(rule)
+		parsed, phase, err := parseOn(rule, bypass)
 		if err != nil {
 			errs.AddSubjectf(err, "line %d", i)
 			return
@@ -742,7 +754,7 @@ func (on *RuleOn) MarshalText() ([]byte, error) {
 	return []byte(on.String()), nil
 }
 
-func parseOn(line string) (Checker, PhaseFlag, error) {
+func parseOn(line string, bypass bool) (Checker, PhaseFlag, error) {
 	orCount := 0
 	forEachPipePart(line, func(_ string) {
 		orCount++
@@ -754,7 +766,7 @@ func parseOn(line string) (Checker, PhaseFlag, error) {
 		i := 0
 		forEachPipePart(line, func(or string) {
 			i++
-			checkFunc, req, err := parseOnAtom(or)
+			checkFunc, req, err := parseOnAtom(or, bypass)
 			if err != nil {
 				errs.AddSubjectf(err, "or[%d]", i)
 				return
@@ -768,10 +780,10 @@ func parseOn(line string) (Checker, PhaseFlag, error) {
 		return checkOr, phase, nil
 	}
 
-	return parseOnAtom(line)
+	return parseOnAtom(line, bypass)
 }
 
-func parseOnAtom(line string) (Checker, PhaseFlag, error) {
+func parseOnAtom(line string, bypass bool) (Checker, PhaseFlag, error) {
 	var phase PhaseFlag
 	subject, args, err := parse(line)
 	if err != nil {
@@ -800,6 +812,15 @@ func parseOnAtom(line string) (Checker, PhaseFlag, error) {
 		origCheckFunc := checkFunc
 		checkFunc = func(w *httputils.ResponseModifier, r *http.Request) bool {
 			return !origCheckFunc(w, r)
+		}
+	}
+	if bypass && subject == OnPath {
+		// Upstreams disagree about path parameters and separator spelling.
+		// Neither a positive nor a negated path predicate can justify an
+		// exemption in that case. Independent non-path predicates still apply.
+		match := checkFunc
+		checkFunc = func(w *httputils.ResponseModifier, r *http.Request) bool {
+			return !strings.ContainsAny(r.URL.Path, ";\\") && match(w, r)
 		}
 	}
 	if subject == OnRemote {

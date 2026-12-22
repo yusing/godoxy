@@ -150,7 +150,7 @@ func NewMiddlewareChain(name string, chain []*Middleware) *Middleware
 ### Bypass Rules
 
 ```go
-type Bypass []rules.RuleOn
+type Bypass []rules.BypassRule
 
 // ShouldBypass checks if request should skip middleware
 func (b Bypass) ShouldBypass(w http.ResponseWriter, r *http.Request) bool
@@ -159,6 +159,8 @@ func (b Bypass) ShouldBypass(w http.ResponseWriter, r *http.Request) bool
 For HTTP routes, any route-local middleware entry that sets `bypass` and matches an existing entrypoint middleware name contributes an overlay: its bypass rules are promoted into the effective entrypoint middleware for that route.
 
 Semantics:
+
+A path predicate cannot exempt a request whose decoded path contains a semicolon or backslash: upstreams may interpret those paths differently. This also applies to negated path checks. Other conditions can still independently grant an exemption. The forwarded URL and ordinary routing rules are not changed.
 
 Only the bypass portion is promoted. Promotion is append-only: promoted rules are qualified as `route <alias> & <rule>` and appended after the entrypoint middleware's own bypass rules. A **bypass-only** entry is one whose only options are `bypass` and an optional `priority`. Each route entry ends in one of two branches:
 
