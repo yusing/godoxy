@@ -76,6 +76,30 @@ func TestBypassCIDR(t *testing.T) {
 	}
 }
 
+var bypassPathCases = []struct {
+	name         string
+	path         string
+	expectBypass bool
+}{
+	{"bypass", "/test/123", true},
+	{"bypass2", "/test/123/456", true},
+	{"dot_segment", "/test/./item", false},
+	{"parent_segment", "/test/sub/../item", false},
+	{"encoded_parent", "/test/sub/%2e%2E/item", false},
+	{"encoded_dot", "/test/file%2Etxt", false},
+	{"encoded_slash", "/test%2fitem", false},
+	{"encoded_nested_slash", "/test/sub%2Fitem", false},
+	{"repeated_separator", "/test//item", false},
+	{"encoded_space", "/test/a%20b", true},
+	{"directory", "/test/sub/", true},
+	{"path_parameters_require_middleware", "/test/catalog;lang=en", false},
+	{"path_separator_requires_middleware", "/test/catalog%5Citems", false},
+	{"query_parameter_is_not_a_path", "/test/catalog?lang=en;v=1", true},
+	{"bypass3", "/api", true},
+	{"no_bypass", "/test1/123/456", false},
+	{"no_bypass2", "/api/123", false},
+}
+
 func TestBypassPath(t *testing.T) {
 	mr, err := ModifyRequest.New(map[string]any{
 		"bypass": []string{"path glob(/test/*)", "path /api"},
@@ -85,21 +109,7 @@ func TestBypassPath(t *testing.T) {
 	})
 	expect.NoError(t, err)
 
-	tests := []struct {
-		name         string
-		path         string
-		expectBypass bool
-	}{
-		{"bypass", "/test/123", true},
-		{"bypass2", "/test/123/456", true},
-		{"path_parameters_require_middleware", "/test/catalog;lang=en", false},
-		{"path_separator_requires_middleware", "/test/catalog%5Citems", false},
-		{"query_parameter_is_not_a_path", "/test/catalog?lang=en;v=1", true},
-		{"bypass3", "/api", true},
-		{"no_bypass", "/test1/123/456", false},
-		{"no_bypass2", "/api/123", false},
-	}
-	for _, test := range tests {
+	for _, test := range bypassPathCases {
 		t.Run(test.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "http://example.com"+test.path, nil)
 			recorder := httptest.NewRecorder()
@@ -138,21 +148,7 @@ func TestReverseProxyBypass(t *testing.T) {
 		},
 	})
 	expect.NoError(t, err)
-	tests := []struct {
-		name         string
-		path         string
-		expectBypass bool
-	}{
-		{"bypass", "/test/123", true},
-		{"bypass2", "/test/123/456", true},
-		{"path_parameters_require_middleware", "/test/catalog;lang=en", false},
-		{"path_separator_requires_middleware", "/test/catalog%5Citems", false},
-		{"query_parameter_is_not_a_path", "/test/catalog?lang=en;v=1", true},
-		{"bypass3", "/api", true},
-		{"no_bypass", "/test1/123/456", false},
-		{"no_bypass2", "/api/123", false},
-	}
-	for _, test := range tests {
+	for _, test := range bypassPathCases {
 		t.Run(test.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "http://example.com"+test.path, nil)
 			recorder := httptest.NewRecorder()

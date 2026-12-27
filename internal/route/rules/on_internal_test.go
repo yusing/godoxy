@@ -2,6 +2,7 @@ package rules
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 
@@ -348,4 +349,16 @@ func TestPathExemptionsWithMatrixParameters(t *testing.T) {
 	var ordinary RuleOn
 	expect.NoError(t, ordinary.Parse("path glob(/catalog/*)"))
 	expect.True(t, ordinary.Check(nil, req))
+}
+
+func TestNegatedPathExemptionsRequireCanonicalPath(t *testing.T) {
+	for _, expr := range []string{"!path /other", "path !/other"} {
+		var rule BypassRule
+		expect.NoError(t, rule.Parse(expr))
+		for _, target := range []string{"/catalog/./item", "/catalog%2Fitem", "/catalog//item"} {
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			expect.False(t, rule.Check(nil, req), expr, target)
+		}
+		expect.True(t, rule.Check(nil, httptest.NewRequest(http.MethodGet, "/catalog/item", nil)))
+	}
 }

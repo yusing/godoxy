@@ -807,20 +807,25 @@ func parseOnAtom(line string, bypass bool) (Checker, PhaseFlag, error) {
 	}
 	phase |= req
 
+	if bypass && subject == OnPath {
+		// The proxy forwards the original spelling. Require an unambiguous
+		// path even for negated predicates, without affecting other OR arms.
+		match := validArgs.(Matcher)
+		return CheckFunc(func(_ *httputils.ResponseModifier, r *http.Request) bool {
+			u := r.URL
+			if strings.ContainsAny(u.Path, ";\\") || canonicalURLPath(u.Path) != u.Path {
+				return false
+			}
+			raw := strings.ToLower(u.RawPath)
+			return !strings.Contains(raw, "%2f") && !strings.Contains(raw, "%2e") && match(u.Path) != negate
+		}), phase, nil
+	}
+
 	checkFunc := checker.builder(validArgs)
 	if negate {
 		origCheckFunc := checkFunc
 		checkFunc = func(w *httputils.ResponseModifier, r *http.Request) bool {
 			return !origCheckFunc(w, r)
-		}
-	}
-	if bypass && subject == OnPath {
-		// Upstreams disagree about path parameters and separator spelling.
-		// Neither a positive nor a negated path predicate can justify an
-		// exemption in that case. Independent non-path predicates still apply.
-		match := checkFunc
-		checkFunc = func(w *httputils.ResponseModifier, r *http.Request) bool {
-			return !strings.ContainsAny(r.URL.Path, ";\\") && match(w, r)
 		}
 	}
 	if subject == OnRemote {

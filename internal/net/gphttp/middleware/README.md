@@ -160,7 +160,12 @@ For HTTP routes, any route-local middleware entry that sets `bypass` and matches
 
 Semantics:
 
-A path predicate cannot exempt a request whose decoded path contains a semicolon or backslash: upstreams may interpret those paths differently. This also applies to negated path checks. Other conditions can still independently grant an exemption. The forwarded URL and ordinary routing rules are not changed.
+A path predicate can exempt a request only if its decoded path is already
+canonical. Dot segments, repeated slashes, semicolons, backslashes and
+percent-encoded dots or slashes prevent a match, even for negated checks.
+Upstreams may interpret those paths differently. A single trailing slash
+and encoded spaces are allowed. Other conditions can still independently
+grant an exemption. Ordinary routing rules and forwarding are unchanged.
 
 Only the bypass portion is promoted. Promotion is append-only: promoted rules are qualified as `route <alias> & <rule>` and appended after the entrypoint middleware's own bypass rules. A **bypass-only** entry is one whose only options are `bypass` and an optional `priority`. Each route entry ends in one of two branches:
 
