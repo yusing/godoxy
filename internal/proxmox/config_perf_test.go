@@ -100,14 +100,14 @@ func TestUpdateResourcesReusesFreshCachedIPs(t *testing.T) {
 	require.Equal(t, []string{"10.0.0.8"}, []string{resource.IPs[0].String()})
 }
 
-func TestUpdateResourcesNegativeMemory(t *testing.T) {
+func TestUpdateResourcesNegativeMemoryAndUptime(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if calls.Add(1) == 1 {
 			fmt.Fprint(w, `{"data":[
-				{"id":"qemu/101","mem":-44707840,"maxmem":8192},
-				{"id":"qemu/102","mem":4096}
+				{"id":"qemu/101","mem":-44707840,"maxmem":8192,"uptime":-1},
+				{"id":"qemu/102","mem":4096,"uptime":1234}
 			]}`)
 			return
 		}
@@ -120,11 +120,13 @@ func TestUpdateResourcesNegativeMemory(t *testing.T) {
 	first, err := client.GetResource("qemu", 101)
 	require.NoError(t, err)
 	require.Zero(t, first.Mem)
+	require.Zero(t, first.Uptime)
 	require.EqualValues(t, 8192, first.MaxMem)
 	require.Error(t, client.UpdateResources(t.Context()))
 	second, err := client.GetResource("qemu", 102)
 	require.NoError(t, err)
 	require.EqualValues(t, 4096, second.Mem)
+	require.EqualValues(t, 1234, second.Uptime)
 }
 
 func TestUpdateResourcesRefreshesIPsWhenStatusChanges(t *testing.T) {

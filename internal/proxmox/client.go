@@ -86,11 +86,11 @@ func (c *Client) UpdateClusterInfo(ctx context.Context) (err error) {
 	return nil
 }
 
-// Proxmox can transiently report negative memory usage. Keep the unsigned
-// range for valid readings and clamp negative byte counts at the API boundary.
-type resourceMemory uint64
+// Proxmox can transiently report negative memory usage or uptime. Clamp
+// these readings to zero without narrowing the range of valid values.
+type resourceCounter uint64
 
-func (m *resourceMemory) UnmarshalJSON(data []byte) error {
+func (m *resourceCounter) UnmarshalJSON(data []byte) error {
 	if string(data) == "null" {
 		return nil
 	}
@@ -105,7 +105,7 @@ func (m *resourceMemory) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	*m = resourceMemory(n)
+	*m = resourceCounter(n)
 	return nil
 }
 
@@ -115,7 +115,8 @@ func (c *Client) UpdateResources(ctx context.Context) error {
 	}
 	var resourcesSlice []struct {
 		proxmox.ClusterResource
-		Memory resourceMemory `json:"mem"`
+		Memory resourceCounter `json:"mem"`
+		Uptime resourceCounter `json:"uptime"`
 	}
 	if err := c.Client.Get(ctx, "/cluster/resources?type=vm", &resourcesSlice); err != nil {
 		return err
@@ -132,6 +133,7 @@ func (c *Client) UpdateResources(ctx context.Context) error {
 	for i := range resourcesSlice {
 		resource := &resourcesSlice[i].ClusterResource
 		resource.Mem = uint64(resourcesSlice[i].Memory)
+		resource.Uptime = uint64(resourcesSlice[i].Uptime)
 		oldResource := oldResources[resource.ID]
 		var ips []net.IP
 		var fetchedAt time.Time
