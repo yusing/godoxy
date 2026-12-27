@@ -63,6 +63,11 @@ type WakeEvent struct {
 
 ### Exported Functions/Methods
 
+Each active route holds its watcher and its dependencies. During a route
+update, the provider keeps them alive until replacement routes start.
+Removing the last reference stops polling and removes the watcher from
+the registry without stopping the container.
+
 ```go
 // NewWatcher creates or reuses a watcher for the given route and config
 func NewWatcher(parent task.Parent, r routing.Route, cfg *runtime.Config) (*Watcher, error)

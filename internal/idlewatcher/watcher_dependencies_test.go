@@ -41,6 +41,99 @@ func TestNewWatcherReloadClearsDependencies(t *testing.T) {
 	require.Empty(t, reloaded.events.Get())
 }
 
+func TestIdlewatcherReleaseKeepsSharedDependencyUntilLastRouteStops(t *testing.T) {
+	w, parent, r, closes := newDependencyReloadTest(t, "release", []string{"old"})
+	dep := w.directDependencies()[0].Watcher
+	app := r.Task()
+	otherRoute, ok := r.provider.GetRoute("old")
+	require.True(t, ok)
+	other := otherRoute.Task()
+	shared, err := NewWatcher(parent, otherRoute, idlewatcherTestConfig("old-id", nil))
+	require.NoError(t, err)
+	require.Same(t, dep, shared)
+	require.NoError(t, w.Start(app))
+	require.NoError(t, dep.Start(other))
+
+	app.FinishAndWait("route removed")
+	require.Error(t, w.Task().Context().Err())
+	require.NoError(t, dep.Task().Context().Err())
+	require.NoError(t, other.Context().Err())
+
+	other.FinishAndWait("route removed")
+	require.Error(t, dep.Task().Context().Err())
+	require.Eventually(t, func() bool { return closes.Load() == 3 }, time.Second, time.Millisecond)
+	require.NoError(t, parent.Context().Err())
+}
+
+func TestSharedWatcherReloadTransfersDependencyOwnership(t *testing.T) {
+	w, parent, r, _ := newDependencyReloadTest(t, "shared-reload", []string{"old"})
+	old := w.directDependencies()[0].Watcher
+	first := r.Task()
+	require.NoError(t, w.Start(first))
+
+	other := newIdlewatcherTestRoute("other", r.provider, idlewatcherTestConfig("shared-reload", []string{"new"}))
+	shared, err := NewWatcher(parent, other, other.cfg)
+	require.NoError(t, err)
+	second := other.Task()
+	require.NoError(t, shared.Start(second))
+	current := shared.directDependencies()[0].Watcher
+	second.FinishAndWait("route removed")
+
+	require.NoError(t, w.Task().Context().Err())
+	require.NoError(t, current.Task().Context().Err())
+	require.Error(t, old.Task().Context().Err())
+	first.FinishAndWait("route removed")
+	require.Error(t, current.Task().Context().Err())
+}
+
+func TestDependencyWatcherLeavesRouteHealthMonitorAlone(t *testing.T) {
+	_, parent, r, _ := newDependencyReloadTest(t, "monitor", nil)
+	dep, ok := r.provider.GetRoute("old")
+	require.True(t, ok)
+	monitor := staticHealthMonitor{status: health.StatusError}
+	dep.SetHealthMonitor(monitor)
+	_, err := NewWatcher(parent, r, idlewatcherTestConfig("monitor", []string{"old"}))
+	require.NoError(t, err)
+	require.Equal(t, monitor, dep.HealthMonitor())
+}
+
+func TestWatcherReuseDuringLastRouteRemoval(t *testing.T) {
+	w, parent, r, _ := newDependencyReloadTest(t, "reuse", nil)
+	first := r.Task()
+	require.NoError(t, w.Start(first))
+	// Remove the previous owner between registry lookup and provider startup.
+	newDockerProvider = func(context.Context, godoxytypes.DockerProviderConfig, string) (idlewatchertypes.Provider, error) {
+		first.FinishAndWait("route removed")
+		return &idlewatcherTestRuntimeProvider{closes: new(atomic.Int64)}, nil
+	}
+	second := newIdlewatcherTestRoute("second", r.provider, idlewatcherTestConfig("reuse", nil))
+	shared, err := NewWatcher(parent, second, second.cfg)
+	require.NoError(t, err)
+	require.Same(t, w, shared)
+	require.NoError(t, shared.Task().Context().Err())
+}
+
+func TestReloadMovesTransitiveDependencyToRoot(t *testing.T) {
+	w, parent, r, _ := newDependencyReloadTest(t, "move", nil)
+	old, ok := r.provider.GetRoute("old")
+	require.True(t, ok)
+	cfg := idlewatcherTestConfig("old-id", []string{"new"})
+	cfg.IdleTimeout = 0
+	old.(*idlewatcherTestRoute).cfg = cfg
+	_, err := NewWatcher(parent, r, idlewatcherTestConfig("move", []string{"old"}))
+	require.NoError(t, err)
+	leaf := w.directDependencies()[0].directDependencies()[0].Watcher
+
+	// Resolve the leaf first, then remove its previous incoming edge.
+	cfg.DependsOn = nil
+	_, err = NewWatcher(parent, r, idlewatcherTestConfig("move", []string{"new", "old"}))
+	require.NoError(t, err)
+	require.Same(t, leaf, w.directDependencies()[0].Watcher)
+	require.NoError(t, leaf.Task().Context().Err())
+	r.Task().FinishAndWait("route removed")
+	require.Error(t, leaf.Task().Context().Err())
+}
+
 func TestStopSharedDependencies(t *testing.T) {
 	for _, method := range []idlewatchertypes.ContainerStopMethod{
 		idlewatchertypes.ContainerStopMethodStop,
@@ -379,7 +472,7 @@ func newDependencyReloadTest(t *testing.T, id string, dependsOn []string) (*Watc
 		parent.FinishAndWait(nil)
 	})
 
-	routeProvider := &idlewatcherTestRouteProvider{routes: make(map[string]routing.Route)}
+	routeProvider := &idlewatcherTestRouteProvider{parent: parent, routes: make(map[string]routing.Route)}
 	mainRoute := newIdlewatcherTestRoute("main", routeProvider, idlewatcherTestConfig(id, dependsOn))
 	routeProvider.routes["old"] = newIdlewatcherTestRoute("old", routeProvider, nil)
 	routeProvider.routes["new"] = newIdlewatcherTestRoute("new", routeProvider, nil)
@@ -437,6 +530,7 @@ func (p *idlewatcherTestRuntimeProvider) Close() {
 }
 
 type idlewatcherTestRouteProvider struct {
+	parent *task.Task
 	routes map[string]routing.Route
 }
 
@@ -475,6 +569,7 @@ func (p *idlewatcherTestRouteProvider) ShortName() string { return "test" }
 func (p *idlewatcherTestRouteProvider) String() string    { return "test" }
 
 type idlewatcherTestRoute struct {
+	task      *task.Task
 	name      string
 	cfg       *idlewatchertypes.Config
 	provider  routing.Provider
@@ -489,7 +584,12 @@ func newIdlewatcherTestRoute(name string, provider routing.Provider, cfg *idlewa
 	close(started)
 	targetURL := nettypes.NewURL(&url.URL{Scheme: "http", Host: name + ".test"})
 
+	var routeTask *task.Task
+	if p, ok := provider.(*idlewatcherTestRouteProvider); ok && p.parent != nil {
+		routeTask = p.parent.Subtask(name, false)
+	}
 	return &idlewatcherTestRoute{
+		task:      routeTask,
 		name:      name,
 		cfg:       cfg,
 		provider:  provider,
@@ -506,7 +606,7 @@ func newIdlewatcherTestRoute(name string, provider routing.Provider, cfg *idlewa
 }
 
 func (r *idlewatcherTestRoute) Start(task.Parent) error             { return nil }
-func (r *idlewatcherTestRoute) Task() *task.Task                    { return nil }
+func (r *idlewatcherTestRoute) Task() *task.Task                    { return r.task }
 func (r *idlewatcherTestRoute) Finish(any)                          {}
 func (r *idlewatcherTestRoute) Key() string                         { return r.name }
 func (r *idlewatcherTestRoute) Name() string                        { return r.name }

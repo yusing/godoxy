@@ -72,6 +72,7 @@ type (
 		stateChangedMu sync.Mutex
 		stateChangedCh chan struct{}
 		task           *task.Task
+		refs           int // guarded by watcherMapMu
 
 		// Per-watcher event history (for SSE and debug)
 		events         *gevents.History
@@ -148,15 +149,35 @@ func findDependencyRoute(ep routing.Entrypoint, r routing.Route, entry string) (
 }
 
 func NewWatcher(parent task.Parent, r routing.Route, cfg *Config) (*Watcher, error) {
+	w, err := acquireWatcher(parent, r, cfg)
+	if err != nil {
+		return nil, err
+	}
+	r.Task().OnCancel("release_idlewatcher", w.release)
+	return w, nil
+}
+
+// acquireWatcher returns one reference. Only the route implementations install
+// a health monitor: a dependency must not replace its own route's monitor.
+func acquireWatcher(parent task.Parent, r routing.Route, cfg *Config) (result *Watcher, err error) {
 	key := cfg.Key()
 	cfgDependsOn := slices.Clone(cfg.DependsOn)
 
-	watcherMapMu.RLock()
-	// if the watcher already exists, finish it
+	// Pin the entry at lookup, before a concurrent removal can retire it.
+	watcherMapMu.Lock()
 	w, exists := watcherMap[key]
-	watcherMapMu.RUnlock()
+	if exists {
+		w.refs++
+	}
+	watcherMapMu.Unlock()
 
 	if exists {
+		defer func() {
+			if result == nil {
+				w.release()
+			}
+		}()
+
 		// Dependency configs must not overwrite a route's own base config, but
 		// dependency-only watchers still need updated wake and stop settings.
 		if cfg.IdleTimeout > 0 && (cfg.IdleTimeout != neverTick || w.cfg.IdleTimeout == neverTick) {
@@ -170,6 +191,7 @@ func NewWatcher(parent task.Parent, r routing.Route, cfg *Config) (*Watcher, err
 		}
 	} else {
 		w = &Watcher{
+			refs:           1,
 			idleTicker:     time.NewTicker(cfg.IdleTimeout),
 			healthTicker:   time.NewTicker(idleWakerCheckInterval),
 			stateChangedCh: make(chan struct{}),
@@ -278,7 +300,6 @@ func NewWatcher(parent task.Parent, r routing.Route, cfg *Config) (*Watcher, err
 	}
 
 	var p idlewatcher.Provider
-	var err error
 	var kind string
 	switch {
 	case cfg.Docker != nil:
@@ -325,11 +346,12 @@ func NewWatcher(parent task.Parent, r routing.Route, cfg *Config) (*Watcher, err
 		return nil, w.newWatcherError(err)
 	}
 	for _, dep := range depSpecs {
-		depWatcher, err := NewWatcher(parent, dep.route, dep.cfg)
+		depWatcher, err := acquireWatcher(parent, dep.route, dep.cfg)
 		if err != nil {
 			depErrors.Add(err)
 			continue
 		}
+		defer depWatcher.release() // setDependencies takes ownership on success
 		resolvedDeps = append(resolvedDeps, &dependency{
 			Watcher:     depWatcher,
 			waitHealthy: dep.waitHealthy,
@@ -368,7 +390,9 @@ func NewWatcher(parent task.Parent, r routing.Route, cfg *Config) (*Watcher, err
 			cause := w.watchUntilDestroy()
 
 			watcherMapMu.Lock()
-			delete(watcherMap, key)
+			if watcherMap[key] == w {
+				delete(watcherMap, key)
+			}
 			watcherMapMu.Unlock()
 
 			switch {
@@ -401,8 +425,6 @@ func NewWatcher(parent task.Parent, r routing.Route, cfg *Config) (*Watcher, err
 	if exists {
 		w.clearEventHistory()
 	}
-
-	r.SetHealthMonitor(w)
 
 	w.l = w.l.With().Strs("deps", cfg.DependsOn).Logger()
 	if exists {
@@ -816,7 +838,8 @@ func (w *Watcher) watchUntilDestroy() (returnCause error) {
 	if p == nil {
 		return errors.New("provider not set")
 	}
-	defer p.Close()
+	// Reload closes the previous provider; release the current one on exit.
+	defer func() { w.provider.Load().Close() }()
 	eventCh, errCh := p.Watch(w.Task().Context())
 	var lastWatchErr error
 
@@ -929,10 +952,24 @@ func (w *Watcher) dedupDependencies() {
 }
 
 func (w *Watcher) setDependencies(dependencies []*dependency) {
+	// Acquire new references before dropping the old ones: the same watcher
+	// may be present in both graphs, including through a transitive path.
+	watcherMapMu.Lock()
+	var old []*dependency
+	if w.refs > 0 {
+		old = w.dependsOn
+		for _, dep := range dependencies {
+			dep.refs++
+		}
+	}
 	w.dependenciesMu.Lock()
 	w.dependsOn = dependencies
 	dependencyGraphVersion.Add(1)
 	w.dependenciesMu.Unlock()
+	watcherMapMu.Unlock()
+	for _, dep := range old {
+		dep.release()
+	}
 }
 
 func (w *Watcher) directDependencies() []*dependency {

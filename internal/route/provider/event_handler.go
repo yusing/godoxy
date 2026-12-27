@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"github.com/yusing/godoxy/internal/idlewatcher"
 	"github.com/yusing/godoxy/internal/proxmox"
 	"github.com/yusing/godoxy/internal/route"
 	"github.com/yusing/godoxy/internal/routing"
@@ -62,6 +63,11 @@ func (handler *EventHandler) Handle(parent task.Parent, events []watcher.Event) 
 				handler.Remove(oldr)
 			}
 		case handler.shouldUpdateRoute(forceReload, events, oldr, newr):
+			// Keep the watcher available until replacements (including deferred
+			// streams) have started. An unused watcher is released on return.
+			if w, ok := oldr.HealthMonitor().(*idlewatcher.Watcher); ok {
+				defer w.Retain()()
+			}
 			oldr.FinishAndWait("route update")
 			if newr.Scheme.IsStream() {
 				streams = append(streams, newr)

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,78 @@ import (
 	"github.com/yusing/godoxy/internal/proxmox"
 	"github.com/yusing/godoxy/internal/route"
 )
+
+func TestFileReloadReusesThenRemovesIdlewatcher(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/version":
+			_, _ = w.Write([]byte(`{"data":{"version":"9.1-1"}}`))
+		case "/cluster/status":
+			_, _ = w.Write([]byte(`{"data":[{"type":"node","name":"pve","id":"node/pve","online":1}]}`))
+		case "/cluster/resources":
+			_, _ = w.Write([]byte(`{"data":[{"id":"lxc/101","node":"pve","vmid":101,"status":"running","uptime":-1}]}`))
+		case "/nodes/pve/lxc/101/interfaces":
+			_, _ = w.Write([]byte(`{"data":[{"name":"eth0","inet":"10.0.0.101/24"}]}`))
+		case "/nodes/pve/lxc/101/status/current":
+			_, _ = w.Write([]byte(`{"data":{"name":"app","status":"stopped"}}`))
+		case "/nodes/pve/lxc/101/config":
+			_, _ = w.Write([]byte(`{"data":null}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(api.Close)
+
+	for _, scheme := range []string{"http", "tcp"} {
+		t.Run(scheme, func(t *testing.T) {
+			p, root, _, path := fileReloadFixture(t, unchangedRoutesYAML)
+			proxmox.SetCtx(root, proxmox.NewNodePool())
+			client := proxmox.NewClient(api.URL)
+			require.NoError(t, client.UpdateClusterInfo(root.Context()))
+			require.NoError(t, client.UpdateResources(root.Context()))
+			reload := func(app string) {
+				t.Helper()
+				require.NoError(t, os.WriteFile(path, []byte(unchangedRoutesYAML+app), 0o600))
+				reloadFile(p, root)
+				require.Empty(t, p.ActivationSnapshot().FailedRoutes)
+			}
+
+			listener := "scheme: http\n  port: 8000"
+			if scheme == "tcp" {
+				listener = "scheme: tcp\n  bind: 127.0.0.1\n  port: \"0:8000\""
+			}
+			app := `app:
+  ` + listener + `
+  host: 192.0.2.10
+  proxmox: {node: pve, vmid: 101}
+  idlewatcher: {idle_timeout: 30m}
+`
+			reload(app)
+			first, ok := p.GetRoute("app")
+			require.True(t, ok)
+			w := first.HealthMonitor()
+			require.NotNil(t, w)
+			reload(strings.Replace(app, "30m", "40m", 1))
+			updated, ok := p.GetRoute("app")
+			require.True(t, ok)
+			require.NotSame(t, first, updated)
+			require.Same(t, w, updated.HealthMonitor())
+			require.NoError(t, w.Task().Context().Err())
+
+			reload("")
+			_, ok = p.GetRoute("app")
+			require.False(t, ok)
+			require.NoError(t, root.Context().Err())
+			require.Error(t, w.Task().Context().Err())
+
+			reload(app)
+			readded, ok := p.GetRoute("app")
+			require.True(t, ok)
+			require.NotSame(t, w, readded.HealthMonitor())
+			require.NoError(t, readded.HealthMonitor().Task().Context().Err())
+		})
+	}
+}
 
 func TestProxmoxStartupRetryRegistersIdlewatcherRoute(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

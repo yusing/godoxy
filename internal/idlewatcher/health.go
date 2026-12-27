@@ -1,6 +1,7 @@
 package idlewatcher
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -11,10 +12,41 @@ import (
 
 // Start implements health.HealthMonitor.
 func (w *Watcher) Start(parent task.Parent) error {
-	w.task.OnCancel("route_cleanup", func() {
-		parent.Finish(w.task.FinishCause())
+	stop := context.AfterFunc(w.task.Context(), func() {
+		if parent.Context().Err() == nil {
+			parent.Finish(w.task.FinishCause())
+		}
 	})
+	parent.OnCancel("detach_idlewatcher", func() { stop() })
 	return nil
+}
+
+// Retain holds a watcher for a route or across a reload. The watcher itself
+// owns its current dependencies, even if its routes started at different times.
+func (w *Watcher) Retain() func() {
+	watcherMapMu.Lock()
+	w.refs++
+	watcherMapMu.Unlock()
+	return w.release
+}
+
+func (w *Watcher) release() {
+	watcherMapMu.Lock()
+	w.refs--
+	if w.refs != 0 {
+		watcherMapMu.Unlock()
+		return
+	}
+	if watcherMap[w.Key()] == w {
+		delete(watcherMap, w.Key())
+	}
+	deps := w.dependsOn
+	watcherMapMu.Unlock()
+
+	w.task.Finish(errCauseReload)
+	for _, dep := range deps {
+		dep.release()
+	}
 }
 
 // Task implements health.HealthMonitor.
