@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/yusing/godoxy/internal/testcert"
+	"github.com/yusing/godoxy/webui"
 )
 
 const (
@@ -285,6 +286,11 @@ type godoxyE2EProcess struct {
 func startGodoxyE2EProcess(t *testing.T, cfg godoxyE2EProcessConfig) *godoxyE2EProcess {
 	t.Helper()
 	workDir := t.TempDir()
+	// Debug builds resolve the WebUI relative to the child's working directory.
+	dist := webui.Dist()
+	require.NotNil(t, dist, "build the WebUI with shadowtree build-webui")
+	require.NoError(t, os.CopyFS(filepath.Join(workDir, "webui", "dist", "client"), dist))
+
 	// Startup requests HTTPS even though these auth checks use HTTP.
 	if !cfg.httpOnly {
 		testcert.WriteFiles(t, workDir)
