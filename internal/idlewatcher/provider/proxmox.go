@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"time"
 
+	goproxmox "github.com/luthermonson/go-proxmox"
 	idlewatcher "github.com/yusing/godoxy/internal/idlewatcher/runtime"
 	"github.com/yusing/godoxy/internal/proxmox"
 	"github.com/yusing/godoxy/internal/watcher"
@@ -18,7 +20,6 @@ type ProxmoxProvider struct {
 
 	vmid               uint64
 	lxcName            string
-	running            bool
 	stateCheckInterval time.Duration
 }
 
@@ -90,48 +91,67 @@ func (p *ProxmoxProvider) Watch(ctx context.Context) (<-chan watcher.Event, <-ch
 		if interval == 0 {
 			interval = proxmoxStateCheckInterval
 		}
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
+		delay := interval
+		timer := time.NewTimer(0)
+		defer timer.Stop()
+		missingConfig := fmt.Sprintf("Configuration file 'nodes/%s/lxc/%d.conf' does not exist", p.Node.Name(), p.vmid)
+		var lastError string
 
 		event := watcher.Event{
 			Type:      watcherEvents.EventTypeDocker,
 			ActorID:   strconv.FormatUint(p.vmid, 10),
 			ActorName: p.lxcName,
 		}
-		initialized := false
+		var initialized, running bool
 		for {
-			status, err := p.ContainerStatus(ctx)
-			if err != nil {
-				select {
-				case <-ctx.Done():
-					return
-				case errCh <- err:
-				}
-			} else {
-				running := status == idlewatcher.ContainerStatusRunning
-				if !initialized {
-					p.running = running
-					initialized = true
-				} else if p.running != running {
-					p.running = running
-					if running {
-						event.Action = watcherEvents.ActionContainerStart
-					} else {
-						event.Action = watcherEvents.ActionContainerStop
-					}
-					select {
-					case <-ctx.Done():
-						return
-					case eventCh <- event:
-					}
-				}
-			}
-
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-timer.C:
 			}
+
+			status, err := p.ContainerStatus(ctx)
+			if err != nil {
+				// A generic 404 or API outage does not prove this LXC is gone.
+				if apiErr, ok := errors.AsType[*goproxmox.APIError](err); ok &&
+					apiErr.StatusCode == http.StatusInternalServerError && apiErr.Message == missingConfig {
+					event.Action = watcherEvents.ActionContainerDestroy
+					select {
+					case <-ctx.Done():
+					case eventCh <- event:
+					}
+					return
+				}
+				if msg := err.Error(); msg != lastError {
+					select {
+					case <-ctx.Done():
+						return
+					case errCh <- err:
+					}
+					lastError = msg
+				}
+				delay = min(2*delay, time.Minute)
+				timer.Reset(delay)
+				continue
+			}
+
+			lastError = ""
+			delay = interval
+			timer.Reset(delay)
+			nowRunning := status == idlewatcher.ContainerStatusRunning
+			if initialized && running != nowRunning {
+				event.Action = watcherEvents.ActionContainerStop
+				if nowRunning {
+					event.Action = watcherEvents.ActionContainerStart
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case eventCh <- event:
+				}
+			}
+			running = nowRunning
+			initialized = true
 		}
 	}()
 

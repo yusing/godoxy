@@ -140,6 +140,12 @@ Provided via `NewProxmoxProvider` parameters:
 - `nodeName`: Proxmox node name
 - `vmid`: LXC container ID
 
+The watcher polls every second while status checks succeed. If Proxmox
+reports that this guest's configuration file is missing, the watcher emits
+a destroy event and stops. Other failures double the polling interval up
+to one minute. A successful poll resets the interval and allows the same
+error to be reported again.
+
 ## Dependency and Integration Map
 
 | Dependency                | Purpose                                |
