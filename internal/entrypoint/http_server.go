@@ -210,6 +210,12 @@ func (srv *httpServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 
+	// An opaque target takes precedence over the path checked by rules.
+	if r.URL.Opaque != "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+
 	route, err := srv.resolveRequestRoute(r)
 	if srv.ep.accessLogger != nil || (route != nil && route.UseAccessLog()) {
 		// Before entrypoint middlewares, so the peer IP is recorded before

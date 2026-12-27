@@ -109,6 +109,10 @@ type Config struct {
 }
 ```
 
+Opaque request targets receive HTTP 400 before route lookup or middleware
+execution. Their forwarding target is not the path evaluated by rules.
+Ordinary absolute URLs are still accepted.
+
 ### Entrypoint middleware bypass overlays
 
 For HTTP routes, the entrypoint can compile a route-specific effective middleware chain when a route contributes a local middleware entry whose name matches an existing entrypoint middleware and whose options include `bypass`.
