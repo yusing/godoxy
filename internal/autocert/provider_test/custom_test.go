@@ -220,7 +220,9 @@ func (s *TestACMEServer) handleNewOrder(w http.ResponseWriter, r *http.Request) 
 
 func (s *TestACMEServer) handleAuthorization(w http.ResponseWriter, r *http.Request) {
 	authzID := strings.TrimPrefix(r.URL.Path, "/acme/authz/")
+	s.mu.Lock()
 	domain := s.authzDomains[authzID]
+	s.mu.Unlock()
 	if domain == "" {
 		domain = "test.example.com"
 	}
@@ -261,7 +263,9 @@ func (s *TestACMEServer) handleOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	orderID := strings.TrimPrefix(r.URL.Path, "/acme/order/")
+	s.mu.Lock()
 	domains := s.orderDomains[orderID]
+	s.mu.Unlock()
 	if len(domains) == 0 {
 		domains = []string{"test.example.com"}
 	}
@@ -356,7 +360,9 @@ func (s *TestACMEServer) extractCSRFromJWS(jwsData []byte) (*x509.CertificateReq
 
 func (s *TestACMEServer) handleCertificate(w http.ResponseWriter, r *http.Request) {
 	orderID := strings.TrimPrefix(r.URL.Path, "/acme/cert/")
+	s.mu.Lock()
 	csr, exists := s.clientCSRs[orderID]
+	s.mu.Unlock()
 	if !exists {
 		http.Error(w, "No CSR found for order", http.StatusBadRequest)
 		return
