@@ -82,6 +82,7 @@ options:
 }
 
 func TestProviderOptionsYAMLInputAndRedaction(t *testing.T) {
+	dnsproviders.InitProviders()
 	const secret = "nested-provider-credential-sentinel"
 	var cfg autocert.Config
 	require.NoError(t, serialization.MapUnmarshalValidate(serialization.SerializedObject{
