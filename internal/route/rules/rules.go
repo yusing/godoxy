@@ -367,7 +367,9 @@ func (rules Rules) BuildHandler(up http.HandlerFunc) http.HandlerFunc {
 	var defaultRule *Rule
 
 	var nonDefaultRules Rules
+	var hasRequestPolicy bool
 	for _, rule := range rules {
+		hasRequestPolicy = hasRequestPolicy || commandsContainRequestPhaseOnly(rule.Do.pre)
 		if isDefaultRule(rule) {
 			r := rule
 			defaultRule = &r
@@ -392,6 +394,12 @@ func (rules Rules) BuildHandler(up http.HandlerFunc) http.HandlerFunc {
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Upstreams disagree on whether segment parameters are path data.
+		// Don't let either interpretation select a different access policy.
+		if hasRequestPolicy && strings.Contains(r.URL.Path, ";") {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
 		rm := httputils.GetInitResponseModifier(w)
 		if usePassthrough {
 			rm = httputils.NewPassthroughResponseModifier(w)

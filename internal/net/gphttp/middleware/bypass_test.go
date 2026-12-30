@@ -100,6 +100,27 @@ var bypassPathCases = []struct {
 	{"no_bypass2", "/api/123", false},
 }
 
+func TestBypassHost(t *testing.T) {
+	for _, condition := range []string{"!host example.com", "host !example.com"} {
+		mr, err := ModifyRequest.New(map[string]any{
+			"bypass":      []string{condition},
+			"set_headers": map[string]string{"Test-Header": "applied"},
+		})
+		expect.NoError(t, err)
+		for host, want := range map[string]string{
+			"example.com":       "applied",
+			"EXAMPLE.com":       "applied",
+			"example.com:443":   "applied",
+			"example.com.":      "applied",
+			"other.example.com": "",
+		} {
+			req := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
+			mr.ModifyRequest(noOpHandler, httptest.NewRecorder(), req)
+			expect.Equal(t, req.Header.Get("Test-Header"), want)
+		}
+	}
+}
+
 func TestBypassPath(t *testing.T) {
 	mr, err := ModifyRequest.New(map[string]any{
 		"bypass": []string{"path glob(/test/*)", "path /api"},

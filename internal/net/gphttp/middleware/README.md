@@ -160,6 +160,10 @@ For HTTP routes, any route-local middleware entry that sets `bypass` and matches
 
 Semantics:
 
+A `host` predicate can exempt requests only for lowercase hostnames without
+an explicit port or trailing dot. This applies to negated checks too.
+Other conditions can independently grant an exemption.
+
 A path predicate can exempt a request only if its decoded path is already
 canonical. Dot segments, repeated slashes, semicolons, backslashes and
 percent-encoded dots or slashes prevent a match, even for negated checks.

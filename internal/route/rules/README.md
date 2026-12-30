@@ -589,6 +589,9 @@ diagnostics; their templates determine whether they run before or after upstream
 - Template values are text, not automatically escaped for HTML, JSON, or shell use.
 - Do not place secrets in response templates or unredacted logs.
 - Path matchers canonicalize request paths before matching.
+  Routes with authentication or middleware actions in their rules reject
+  decoded paths containing semicolons with HTTP 400 before evaluating rules.
+  Query strings are unaffected.
 
 ## Failure Modes and Recovery
 

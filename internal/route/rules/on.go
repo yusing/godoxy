@@ -21,7 +21,7 @@ type RuleOn struct {
 // BypassRule is a condition that can exempt a request from middleware.
 type BypassRule struct{ RuleOn }
 
-// Parse compiles path conditions with the stricter exemption policy.
+// Parse compiles host and path conditions with the stricter exemption policy.
 func (on *BypassRule) Parse(v string) error {
 	return on.parse(v, true)
 }
@@ -806,6 +806,17 @@ func parseOnAtom(line string, bypass bool) (Checker, PhaseFlag, error) {
 		return nil, phase, gperr.Wrap(err).With(checker.help.Error())
 	}
 	phase |= req
+
+	if bypass && subject == OnHost {
+		// Only an unambiguous hostname can grant an exemption. Check before
+		// either kind of negation, leaving independent OR branches intact.
+		match := validArgs.(Matcher)
+		return CheckFunc(func(_ *httputils.ResponseModifier, r *http.Request) bool {
+			host := r.Host
+			return host != "" && !strings.Contains(host, ":") && !strings.HasSuffix(host, ".") &&
+				host == strings.ToLower(host) && match(host) != negate
+		}), phase, nil
+	}
 
 	if bypass && subject == OnPath {
 		// The proxy forwards the original spelling. Require an unambiguous

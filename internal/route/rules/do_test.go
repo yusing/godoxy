@@ -45,6 +45,31 @@ func TestErrorNotModified(t *testing.T) {
 	require.Empty(t, w.Body.String())
 }
 
+func TestRequestPolicyPaths(t *testing.T) {
+	previous := GetAuthHandler()
+	t.Cleanup(func() { InitAuthHandler(previous) })
+	InitAuthHandler(func(w http.ResponseWriter, _ *http.Request) bool {
+		w.WriteHeader(http.StatusUnauthorized)
+		return false
+	})
+	var rules Rules
+	require.NoError(t, rules.Parse("path /private { require_auth }"))
+	require.NoError(t, rules.Validate())
+	handler := rules.BuildHandler(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	for target, status := range map[string]int{
+		"/private":       http.StatusUnauthorized,
+		"/public?x=a;b":  http.StatusNoContent,
+		"/private;v=1":   http.StatusBadRequest,
+		"/private%3Bv=1": http.StatusBadRequest,
+	} {
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest(http.MethodGet, target, nil))
+		require.Equal(t, status, w.Code, target)
+	}
+}
+
 func TestRulesValidateRejectsResponsePhaseAuth(t *testing.T) {
 	for _, action := range []string{"require_auth", `require_basic_auth "Restricted"`} {
 		for _, template := range []string{
